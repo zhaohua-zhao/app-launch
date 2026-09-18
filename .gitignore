@@ -1,0 +1,16 @@
+# Gradle
+.gradle/
+build/
+
+# Android Studio / IntelliJ
+*.iml
+.idea/
+local.properties
+
+# Keystore（含密码，不入库）
+app/release-keystore.jks
+app/keystore.properties
+
+# OS
+.DS_Store
+Thumbs.db

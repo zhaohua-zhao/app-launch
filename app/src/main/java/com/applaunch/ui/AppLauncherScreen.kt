@@ -1,0 +1,348 @@
+package com.applaunch.ui
+
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.applaunch.data.AppInfo
+import com.applaunch.ui.components.AppItem
+import com.applaunch.ui.components.AlphabetIndexBar
+import com.applaunch.viewmodel.AppLauncherViewModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * 应用启动器主页面
+ * 包含：应用列表 + 右侧字母索引条 + 选中字母气泡 + 长按快捷菜单
+ */
+@Composable
+fun AppLauncherScreen(
+    viewModel: AppLauncherViewModel,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val uiState = viewModel.uiState
+
+    // 字母索引集合
+    val allLetters = remember { ('A'..'Z').map { it.toString() } + "#" }
+
+    // 列表滚动状态
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+
+    // 当前选中的字母（用于索引条高亮和气泡显示）
+    var selectedLetter by remember { mutableStateOf<String?>(null) }
+    // 索引条触摸状态
+    var indexBarPressed by remember { mutableStateOf(false) }
+    // 长按菜单状态
+    var menuApp by remember { mutableStateOf<AppInfo?>(null) }
+    // 气泡显示控制
+    var showBubble by remember { mutableStateOf(false) }
+
+    // 将应用列表展开为带分组头的扁平列表，并记录每个首字母对应的列表下标
+    val groupedItems = remember(uiState.value.apps) {
+        buildGroupedItems(uiState.value.apps)
+    }
+    val letterIndexMap = remember(groupedItems) {
+        buildLetterIndexMap(groupedItems)
+    }
+
+    // 监听列表滚动，同步高亮当前可见的首字母
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            val firstVisible = listState.firstVisibleItemIndex
+            if (firstVisible < groupedItems.size) {
+                when (val item = groupedItems[firstVisible]) {
+                    is ListItem.Header -> item.letter
+                    is ListItem.AppEntry -> item.app.firstLetter
+                }
+            } else null
+        }.collect { letter ->
+            // 仅在用户未操作索引条时同步，避免与用户手动选择冲突
+            if (!indexBarPressed) {
+                selectedLetter = letter
+            }
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        // 主内容区
+        when {
+            uiState.value.isLoading -> {
+                LoadingView()
+            }
+            uiState.value.error != null -> {
+                ErrorView(
+                    message = uiState.value.error!!,
+                    onRetry = { viewModel.loadApps() }
+                )
+            }
+            else -> {
+                Row(modifier = Modifier.fillMaxSize()) {
+                    // 应用列表
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                    ) {
+                        items(groupedItems, key = { it.key }) { item ->
+                            when (item) {
+                                is ListItem.Header -> SectionHeader(letter = item.letter)
+                                is ListItem.AppEntry -> AppItem(
+                                    appName = item.app.appName,
+                                    icon = item.app.icon,
+                                    onClick = {
+                                        if (!viewModel.launchApp(item.app.packageName)) {
+                                            android.widget.Toast.makeText(
+                                                context,
+                                                "无法启动该应用",
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    },
+                                    onLongClick = { menuApp = item.app }
+                                )
+                            }
+                        }
+                    }
+
+                    // 右侧字母索引条（内部处理点击+滑动手势）
+                    AlphabetIndexBar(
+                        letters = allLetters,
+                        selectedLetter = selectedLetter,
+                        onLetterSelected = { letter ->
+                            selectedLetter = letter
+                            showBubble = true
+                            // 跳转到对应首字母分组
+                            val targetIndex = letterIndexMap[letter]
+                            if (targetIndex != null) {
+                                scope.launch {
+                                    listState.scrollToItem(targetIndex)
+                                }
+                            }
+                        },
+                        onPressedChanged = { pressed ->
+                            indexBarPressed = pressed
+                            if (!pressed) {
+                                // 手指抬起后延迟隐藏气泡
+                                scope.launch {
+                                    delay(300)
+                                    showBubble = false
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .width(30.dp)
+                            .fillMaxSize()
+                    )
+                }
+
+                // 选中字母提示气泡
+                if (showBubble && selectedLetter != null) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(72.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color(0xCC000000)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = selectedLetter!!,
+                                color = Color.White,
+                                fontSize = 32.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 长按弹出的快捷菜单
+        menuApp?.let { app ->
+            AppPopupMenu(
+                app = app,
+                onDismiss = { menuApp = null },
+                onAppInfo = {
+                    menuApp = null
+                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.fromParts("package", app.packageName, null)
+                    }
+                    context.startActivity(intent)
+                },
+                onUninstall = {
+                    menuApp = null
+                    val intent = Intent(Intent.ACTION_UNINSTALL_PACKAGE).apply {
+                        data = Uri.fromParts("package", app.packageName, null)
+                    }
+                    context.startActivity(intent)
+                }
+            )
+        }
+    }
+}
+
+/**
+ * 分组头：显示首字母
+ */
+@Composable
+private fun SectionHeader(letter: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFFF5F5F5))
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+    ) {
+        Text(
+            text = letter,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFF1976D2)
+        )
+    }
+}
+
+/**
+ * 加载中视图
+ */
+@Composable
+private fun LoadingView() {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator()
+            Spacer(modifier = Modifier.height(12.dp))
+            Text("正在加载应用列表…", color = Color(0xFF888888))
+        }
+    }
+}
+
+/**
+ * 错误/空状态视图
+ */
+@Composable
+private fun ErrorView(message: String, onRetry: () -> Unit) {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(message, color = Color(0xFF888888))
+            Spacer(modifier = Modifier.height(12.dp))
+            TextButton(onClick = onRetry) {
+                Text("重试")
+            }
+        }
+    }
+}
+
+/**
+ * 长按快捷菜单
+ */
+@Composable
+private fun AppPopupMenu(
+    app: AppInfo,
+    onDismiss: () -> Unit,
+    onAppInfo: () -> Unit,
+    onUninstall: () -> Unit
+) {
+    DropdownMenu(
+        expanded = true,
+        onDismissRequest = onDismiss
+    ) {
+        DropdownMenuItem(
+            text = { Text("应用信息") },
+            onClick = onAppInfo
+        )
+        DropdownMenuItem(
+            text = { Text("卸载") },
+            onClick = onUninstall
+        )
+    }
+}
+
+/**
+ * 列表项类型：分组头 或 应用条目
+ */
+sealed class ListItem {
+    abstract val key: String
+
+    data class Header(val letter: String) : ListItem() {
+        override val key = "header_$letter"
+    }
+
+    data class AppEntry(val app: AppInfo) : ListItem() {
+        override val key = "app_${app.packageName}"
+    }
+}
+
+/**
+ * 将应用列表展开为带分组头的扁平列表
+ */
+private fun buildGroupedItems(apps: List<AppInfo>): List<ListItem> {
+    val result = mutableListOf<ListItem>()
+    var currentLetter: String? = null
+    for (app in apps) {
+        if (app.firstLetter != currentLetter) {
+            currentLetter = app.firstLetter
+            result.add(ListItem.Header(currentLetter))
+        }
+        result.add(ListItem.AppEntry(app))
+    }
+    return result
+}
+
+/**
+ * 构建首字母 -> 列表下标的映射，用于索引条跳转
+ */
+private fun buildLetterIndexMap(items: List<ListItem>): Map<String, Int> {
+    val map = mutableMapOf<String, Int>()
+    items.forEachIndexed { index, item ->
+        if (item is ListItem.Header) {
+            map.putIfAbsent(item.letter, index)
+        }
+    }
+    return map
+}

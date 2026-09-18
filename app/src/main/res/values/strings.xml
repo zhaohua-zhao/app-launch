@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">应用启动器</string>
+    <string name="loading_apps">正在加载应用列表…</string>
+    <string name="empty_apps">未读取到任何应用</string>
+    <string name="load_failed">加载应用列表失败，请检查权限</string>
+    <string name="action_app_info">应用信息</string>
+    <string name="action_uninstall">卸载</string>
+    <string name="launch_failed">无法启动该应用</string>
+</resources>
