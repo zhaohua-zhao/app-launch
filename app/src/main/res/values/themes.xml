@@ -1,4 +1,9 @@
 <resources>
-    <!-- 应用主题：继承 Material3 主题，无 ActionBar -->
-    <style name="Theme.AppLauncher" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- 窗口模式主题：继承 Dialog 主题实现浮窗效果 -->
+    <style name="Theme.AppLauncher" parent="android:Theme.Material.Light.Dialog.NoActionBar">
+        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:backgroundDimEnabled">true</item>
+    </style>
 </resources>

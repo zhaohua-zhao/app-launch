@@ -1,11 +1,7 @@
 package com.applaunch
 
-import android.app.ActivityManager
-import android.content.Context
-import android.graphics.Rect
 import android.os.Bundle
 import android.util.DisplayMetrics
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
@@ -23,8 +19,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // 以窗口模式运行：设置窗口大小为屏幕的 50% 宽 × 70% 高，居中显示
-        setupWindowMode()
+        // 设置浮窗尺寸：屏幕宽 50% × 高 70%，居中
+        val dm = DisplayMetrics()
+        windowManager.defaultDisplay.getMetrics(dm)
+        val params = window.attributes
+        params.width = (dm.widthPixels * 0.5).toInt()
+        params.height = (dm.heightPixels * 0.7).toInt()
+        window.attributes = params
 
         setContent {
             AppLauncherTheme {
@@ -38,24 +39,5 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-    }
-
-    /**
-     * 配置窗口模式：浮窗居中，尺寸为屏幕宽度的 50%、高度的 70%
-     */
-    private fun setupWindowMode() {
-        val dm = DisplayMetrics()
-        windowManager.defaultDisplay.getMetrics(dm)
-        val windowWidth = (dm.widthPixels * 0.5).toInt()
-        val windowHeight = (dm.heightPixels * 0.7).toInt()
-        val x = (dm.widthPixels - windowWidth) / 2
-        val y = (dm.heightPixels - windowHeight) / 2
-
-        val params = window.attributes
-        params.width = windowWidth
-        params.height = windowHeight
-        params.x = x
-        params.y = y
-        window.attributes = params
     }
 }
