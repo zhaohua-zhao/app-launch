@@ -11,6 +11,9 @@ local.properties
 app/release-keystore.jks
 app/keystore.properties
 
+# 编译产物
+app-launcher-*.apk
+
 # OS
 .DS_Store
 Thumbs.db
