@@ -49,10 +49,12 @@ import kotlinx.coroutines.launch
 /**
  * 应用启动器主页面
  * 包含：应用列表 + 右侧字母索引条 + 选中字母气泡 + 长按快捷菜单
+ * @param onAppLaunched 成功启动其他应用后的回调（用于关闭自身）
  */
 @Composable
 fun AppLauncherScreen(
     viewModel: AppLauncherViewModel,
+    onAppLaunched: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -128,7 +130,9 @@ fun AppLauncherScreen(
                                     appName = item.app.appName,
                                     icon = item.app.icon,
                                     onClick = {
-                                        if (!viewModel.launchApp(item.app.packageName)) {
+                                        if (viewModel.launchApp(item.app.packageName)) {
+                                            onAppLaunched()
+                                        } else {
                                             android.widget.Toast.makeText(
                                                 context,
                                                 "无法启动该应用",
