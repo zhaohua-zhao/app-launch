@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -118,16 +119,22 @@ fun AppLauncherScreen(
         // 记录上一次显示气泡的字母，避免同一字母重复弹出
         var lastBubbleLetter by remember { mutableStateOf<String?>(null) }
 
+        // 滚动联动 effect 只绑定 listState，列表数据/触摸状态通过 updatedState 读取最新值，
+        // 避免切换模式或分组头显隐后 effect 内仍使用旧的列表与按下状态
+        val latestDisplayItems by rememberUpdatedState(displayItems)
+        val latestIndexBarPressed by rememberUpdatedState(indexBarPressed)
+
         // 监听列表滚动，同步高亮当前可见的首字母，并在字母变化时弹出气泡
-        LaunchedEffect(listState, displayItems) {
+        LaunchedEffect(listState) {
             snapshotFlow {
+                val items = latestDisplayItems
                 val firstVisible = listState.firstVisibleItemIndex
-                if (firstVisible < displayItems.size) {
-                    letterOf(displayItems[firstVisible])
+                if (firstVisible < items.size) {
+                    letterOf(items[firstVisible])
                 } else null
             }.collect { letter ->
                 // 仅在用户未操作索引条时同步，避免与用户手动选择冲突
-                if (!indexBarPressed) {
+                if (!latestIndexBarPressed) {
                     selectedLetter = letter
                     // 滑动时，字母发生变化则弹出气泡提示
                     if (letter != null && letter != lastBubbleLetter) {

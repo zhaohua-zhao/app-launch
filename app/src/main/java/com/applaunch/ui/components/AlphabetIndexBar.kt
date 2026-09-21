@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +41,11 @@ fun AlphabetIndexBar(
 ) {
     var isPressed by remember { mutableStateOf(false) }
 
+    // pointerInput 块内捕获的回调可能是旧值（切换模式/分组后映射已变化），
+    // 用 rememberUpdatedState 保证手势循环中始终调用最新回调
+    val currentOnLetterSelected by rememberUpdatedState(onLetterSelected)
+    val currentOnPressedChanged by rememberUpdatedState(onPressedChanged)
+
     Column(
         modifier = modifier
             .padding(vertical = 8.dp)
@@ -60,17 +66,17 @@ fun AlphabetIndexBar(
                         when {
                             change.pressed && change.previousPressed -> {
                                 isPressed = true
-                                onPressedChanged(true)
-                                if (letter != null) onLetterSelected(letter)
+                                currentOnPressedChanged(true)
+                                if (letter != null) currentOnLetterSelected(letter)
                             }
                             change.pressed && !change.previousPressed -> {
                                 isPressed = true
-                                onPressedChanged(true)
-                                if (letter != null) onLetterSelected(letter)
+                                currentOnPressedChanged(true)
+                                if (letter != null) currentOnLetterSelected(letter)
                             }
                             !change.pressed && change.previousPressed -> {
                                 isPressed = false
-                                onPressedChanged(false)
+                                currentOnPressedChanged(false)
                             }
                         }
                         change.consume()
