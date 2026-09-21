@@ -70,8 +70,10 @@ fun AppLauncherScreen(
 
     // 当前选中的字母（用于索引条高亮和气泡显示）
     var selectedLetter by remember { mutableStateOf<String?>(null) }
-    // 索引条触摸状态
-    var indexBarPressed by remember { mutableStateOf(false) }
+    // 左右索引条的触摸状态
+    var leftPressed by remember { mutableStateOf(false) }
+    var rightPressed by remember { mutableStateOf(false) }
+    val indexBarPressed = leftPressed || rightPressed
     // 长按菜单状态
     var menuApp by remember { mutableStateOf<AppInfo?>(null) }
     // 气泡显示控制
@@ -133,6 +135,32 @@ fun AppLauncherScreen(
             }
             else -> {
                 Row(modifier = Modifier.fillMaxSize()) {
+                    // 左侧字母索引条（功能与右侧相同）
+                    AlphabetIndexBar(
+                        letters = allLetters,
+                        selectedLetter = selectedLetter,
+                        onLetterSelected = { letter ->
+                            selectedLetter = letter
+                            showBubble = true
+                            val targetIndex = letterIndexMap[letter]
+                            if (targetIndex != null) {
+                                scope.launch { listState.scrollToItem(targetIndex) }
+                            }
+                        },
+                        onPressedChanged = { pressed ->
+                            leftPressed = pressed
+                            if (!pressed) {
+                                scope.launch {
+                                    delay(300)
+                                    showBubble = false
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .width(30.dp)
+                            .fillMaxSize()
+                    )
+
                     // 应用列表
                     LazyColumn(
                         state = listState,
@@ -170,18 +198,14 @@ fun AppLauncherScreen(
                         onLetterSelected = { letter ->
                             selectedLetter = letter
                             showBubble = true
-                            // 跳转到对应首字母分组
                             val targetIndex = letterIndexMap[letter]
                             if (targetIndex != null) {
-                                scope.launch {
-                                    listState.scrollToItem(targetIndex)
-                                }
+                                scope.launch { listState.scrollToItem(targetIndex) }
                             }
                         },
                         onPressedChanged = { pressed ->
-                            indexBarPressed = pressed
+                            rightPressed = pressed
                             if (!pressed) {
-                                // 手指抬起后延迟隐藏气泡
                                 scope.launch {
                                     delay(300)
                                     showBubble = false
