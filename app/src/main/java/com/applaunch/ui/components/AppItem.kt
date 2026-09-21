@@ -20,11 +20,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,16 +37,28 @@ import androidx.compose.ui.unit.sp
 /**
  * 应用列表项：图标 + 应用名称
  * 单击启动应用，长按弹出快捷菜单
+ * 图标异步加载，首次显示占位符，加载完成后更新
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AppItem(
     appName: String,
-    icon: Drawable?,
+    packageName: String,
+    initialIcon: Drawable?,
+    onLoadIcon: suspend (String) -> Drawable?,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // 图标状态：优先用传入的 initialIcon，否则异步加载
+    var icon by remember(packageName) { mutableStateOf(initialIcon) }
+
+    LaunchedEffect(packageName) {
+        if (icon == null) {
+            icon = onLoadIcon(packageName)
+        }
+    }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -64,8 +79,9 @@ fun AppItem(
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center
         ) {
-            if (icon != null) {
-                val bitmap = remember(icon) { drawableToBitmap(icon) }
+            val currentIcon = icon
+            if (currentIcon != null) {
+                val bitmap = remember(currentIcon) { drawableToBitmap(currentIcon) }
                 Image(
                     bitmap = bitmap.asImageBitmap(),
                     contentDescription = appName,

@@ -21,7 +21,7 @@ data class AppListUiState(
 
 /**
  * 应用启动器 ViewModel
- * 负责加载应用列表、启动应用等业务逻辑
+ * 加载策略：先读缓存秒显，再后台刷新最新列表
  */
 class AppLauncherViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -35,25 +35,45 @@ class AppLauncherViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     /**
-     * 异步加载应用列表
+     * 加载应用列表：先读缓存快速显示，再后台扫描刷新
      */
     fun loadApps() {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+
+            // 1. 优先读缓存，快速显示（图标为空，异步加载）
+            val cached = repository.loadCachedApps()
+            if (cached.isNotEmpty()) {
+                _uiState.value = AppListUiState(apps = cached, isLoading = false, error = null)
+            }
+
+            // 2. 后台重新扫描，更新为最新列表
             try {
-                val apps = repository.loadInstalledApps()
+                val fresh = repository.loadInstalledApps()
                 _uiState.value = AppListUiState(
-                    apps = apps,
+                    apps = fresh,
                     isLoading = false,
-                    error = if (apps.isEmpty()) "未读取到任何应用" else null
+                    error = if (fresh.isEmpty()) "未读取到任何应用" else null
                 )
             } catch (e: Exception) {
-                _uiState.value = AppListUiState(
-                    apps = emptyList(),
-                    isLoading = false,
-                    error = "加载应用列表失败，请检查权限"
-                )
+                if (_uiState.value.apps.isEmpty()) {
+                    _uiState.value = AppListUiState(
+                        apps = emptyList(),
+                        isLoading = false,
+                        error = "加载应用列表失败，请检查权限"
+                    )
+                }
             }
+        }
+    }
+
+    /**
+     * 加载单个应用图标（异步）
+     */
+    fun loadIcon(packageName: String, onLoaded: (android.graphics.drawable.Drawable?) -> Unit) {
+        viewModelScope.launch {
+            val icon = repository.loadIcon(packageName)
+            onLoaded(icon)
         }
     }
 

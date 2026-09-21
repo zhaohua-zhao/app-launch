@@ -61,6 +61,8 @@ fun AppLauncherScreen(
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
+    // 复用一个 Repository 实例用于异步加载图标
+    val iconRepository = remember(context) { com.applaunch.data.AppRepository(context) }
 
     // 字母索引集合
     val allLetters = remember { ('A'..'Z').map { it.toString() } + "#" }
@@ -174,7 +176,9 @@ fun AppLauncherScreen(
                                 is ListItem.Header -> SectionHeader(letter = item.letter)
                                 is ListItem.AppEntry -> AppItem(
                                     appName = item.app.appName,
-                                    icon = item.app.icon,
+                                    packageName = item.app.packageName,
+                                    initialIcon = item.app.icon,
+                                    onLoadIcon = { pkg -> iconRepository.loadIcon(pkg) },
                                     onClick = {
                                         if (viewModel.launchApp(item.app.packageName)) {
                                             onAppLaunched()
