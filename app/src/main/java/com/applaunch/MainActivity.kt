@@ -18,15 +18,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        // 设置浮窗尺寸：屏幕宽 50% × 高 70%，居中
-        val dm = DisplayMetrics()
-        windowManager.defaultDisplay.getMetrics(dm)
-        val params = window.attributes
-        params.width = (dm.widthPixels * 0.5).toInt()
-        params.height = (dm.heightPixels * 0.7).toInt()
-        window.attributes = params
-
         setContent {
             AppLauncherTheme {
                 Surface(
@@ -39,5 +30,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * 窗口附加到 WindowManager 时设置浮窗尺寸。
+     * Dialog 主题下必须在此回调中设置，onCreate 中设置会被覆盖。
+     */
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        val dm = DisplayMetrics()
+        windowManager.defaultDisplay.getMetrics(dm)
+        val params = window.attributes
+        params.width = (dm.widthPixels * 0.6).toInt()
+        params.height = (dm.heightPixels * 0.85).toInt()
+        window.attributes = params
     }
 }
