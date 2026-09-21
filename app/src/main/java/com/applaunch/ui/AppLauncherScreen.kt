@@ -4,7 +4,9 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,8 +19,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Divider
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +46,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.applaunch.data.AppInfo
+import com.applaunch.data.AppSettings
+import com.applaunch.data.DisplayMode
+import com.applaunch.ui.components.AppGridItem
 import com.applaunch.ui.components.AppItem
 import com.applaunch.ui.components.AlphabetIndexBar
 import com.applaunch.viewmodel.AppLauncherViewModel
@@ -50,7 +57,7 @@ import kotlinx.coroutines.launch
 
 /**
  * 应用启动器主页面
- * 包含：应用列表 + 右侧字母索引条 + 选中字母气泡 + 长按快捷菜单
+ * 包含：应用列表（列表/网格两种模式）+ 两侧字母索引条 + 字母气泡 + 设置菜单 + 长按快捷菜单
  * @param onAppLaunched 成功启动其他应用后的回调（用于关闭自身）
  */
 @Composable
@@ -63,6 +70,12 @@ fun AppLauncherScreen(
     val uiState by viewModel.uiState.collectAsState()
     // 复用一个 Repository 实例用于异步加载图标
     val iconRepository = remember(context) { com.applaunch.data.AppRepository(context) }
+
+    // 用户设置
+    val settings = remember { AppSettings(context) }
+    var displayMode by remember { mutableStateOf(settings.displayMode) }
+    var showAppName by remember { mutableStateOf(settings.showAppName) }
+    var showSettingsMenu by remember { mutableStateOf(false) }
 
     // 字母索引集合
     val allLetters = remember { ('A'..'Z').map { it.toString() } + "#" }
@@ -82,170 +95,231 @@ fun AppLauncherScreen(
     // 气泡显示控制
     var showBubble by remember { mutableStateOf(false) }
 
-    // 将应用列表展开为带分组头的扁平列表，并记录每个首字母对应的列表下标
-    val groupedItems = remember(uiState.apps) {
-        buildGroupedItems(uiState.apps)
-    }
-    val letterIndexMap = remember(groupedItems) {
-        buildLetterIndexMap(groupedItems)
-    }
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        // 根据内容区宽度计算网格列数（扣除两侧索引条 60dp，每个图标格约 80dp）
+        val gridColumns = if (displayMode == DisplayMode.GRID) {
+            ((maxWidth - 60.dp) / 82.dp).toInt().coerceIn(2, 6)
+        } else 1
 
-    // 记录上一次显示气泡的字母，避免同一字母重复弹出
-    var lastBubbleLetter by remember { mutableStateOf<String?>(null) }
+        // 当前模式下展开的列表项
+        val displayItems = remember(uiState.apps, displayMode, gridColumns) {
+            if (displayMode == DisplayMode.GRID) {
+                buildGridItems(uiState.apps, gridColumns)
+            } else {
+                buildGroupedItems(uiState.apps)
+            }
+        }
+        val letterIndexMap = remember(displayItems) {
+            buildLetterIndexMap(displayItems)
+        }
 
-    // 监听列表滚动，同步高亮当前可见的首字母，并在字母变化时弹出气泡
-    LaunchedEffect(listState) {
-        snapshotFlow {
-            val firstVisible = listState.firstVisibleItemIndex
-            if (firstVisible < groupedItems.size) {
-                when (val item = groupedItems[firstVisible]) {
-                    is ListItem.Header -> item.letter
-                    is ListItem.AppEntry -> item.app.firstLetter
-                }
-            } else null
-        }.collect { letter ->
-            // 仅在用户未操作索引条时同步，避免与用户手动选择冲突
-            if (!indexBarPressed) {
-                selectedLetter = letter
-                // 左侧滑动时，字母发生变化则弹出气泡提示
-                if (letter != null && letter != lastBubbleLetter) {
-                    lastBubbleLetter = letter
-                    showBubble = true
-                    // 短暂显示后自动隐藏
-                    launch {
-                        delay(600)
-                        // 若期间没有新的字母变化，则隐藏气泡
-                        if (lastBubbleLetter == letter) {
-                            showBubble = false
+        // 记录上一次显示气泡的字母，避免同一字母重复弹出
+        var lastBubbleLetter by remember { mutableStateOf<String?>(null) }
+
+        // 监听列表滚动，同步高亮当前可见的首字母，并在字母变化时弹出气泡
+        LaunchedEffect(listState, displayItems) {
+            snapshotFlow {
+                val firstVisible = listState.firstVisibleItemIndex
+                if (firstVisible < displayItems.size) {
+                    letterOf(displayItems[firstVisible])
+                } else null
+            }.collect { letter ->
+                // 仅在用户未操作索引条时同步，避免与用户手动选择冲突
+                if (!indexBarPressed) {
+                    selectedLetter = letter
+                    // 滑动时，字母发生变化则弹出气泡提示
+                    if (letter != null && letter != lastBubbleLetter) {
+                        lastBubbleLetter = letter
+                        showBubble = true
+                        launch {
+                            delay(600)
+                            if (lastBubbleLetter == letter) {
+                                showBubble = false
+                            }
                         }
                     }
                 }
             }
         }
-    }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        // 主内容区
-        when {
-            uiState.isLoading -> {
-                LoadingView()
-            }
-            uiState.error != null -> {
-                ErrorView(
-                    message = uiState.error!!,
-                    onRetry = { viewModel.loadApps() }
-                )
-            }
-            else -> {
-                Row(modifier = Modifier.fillMaxSize()) {
-                    // 左侧字母索引条（功能与右侧相同）
-                    AlphabetIndexBar(
-                        letters = allLetters,
-                        selectedLetter = selectedLetter,
-                        onLetterSelected = { letter ->
-                            selectedLetter = letter
-                            showBubble = true
-                            val targetIndex = letterIndexMap[letter]
-                            if (targetIndex != null) {
-                                scope.launch { listState.scrollToItem(targetIndex) }
-                            }
-                        },
-                        onPressedChanged = { pressed ->
-                            leftPressed = pressed
-                            if (!pressed) {
-                                scope.launch {
-                                    delay(300)
-                                    showBubble = false
+        Box(modifier = Modifier.fillMaxSize()) {
+            // 主内容区
+            when {
+                uiState.isLoading -> {
+                    LoadingView()
+                }
+                uiState.error != null -> {
+                    ErrorView(
+                        message = uiState.error!!,
+                        onRetry = { viewModel.loadApps() }
+                    )
+                }
+                else -> {
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        // 左侧字母索引条
+                        AlphabetIndexBar(
+                            letters = allLetters,
+                            selectedLetter = selectedLetter,
+                            onLetterSelected = { letter ->
+                                selectedLetter = letter
+                                showBubble = true
+                                letterIndexMap[letter]?.let { target ->
+                                    scope.launch { listState.scrollToItem(target) }
+                                }
+                            },
+                            onPressedChanged = { pressed ->
+                                leftPressed = pressed
+                                if (!pressed) {
+                                    scope.launch {
+                                        delay(300)
+                                        showBubble = false
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .width(30.dp)
+                                .fillMaxSize()
+                        )
+
+                        // 应用列表（列表模式 / 网格模式）
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                        ) {
+                            items(displayItems, key = { it.key }) { item ->
+                                when (item) {
+                                    is ListItem.Header -> SectionHeader(letter = item.letter)
+                                    is ListItem.AppEntry -> AppItem(
+                                        appName = item.app.appName,
+                                        packageName = item.app.packageName,
+                                        initialIcon = item.app.icon,
+                                        onLoadIcon = { pkg -> iconRepository.loadIcon(pkg) },
+                                        onClick = {
+                                            if (viewModel.launchApp(item.app.packageName)) {
+                                                onAppLaunched()
+                                            } else {
+                                                android.widget.Toast.makeText(
+                                                    context,
+                                                    "无法启动该应用",
+                                                    android.widget.Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        },
+                                        onLongClick = { menuApp = item.app }
+                                    )
+                                    is ListItem.GridRow -> {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            item.apps.forEach { app ->
+                                                Box(modifier = Modifier.weight(1f)) {
+                                                    AppGridItem(
+                                                        appName = app.appName,
+                                                        packageName = app.packageName,
+                                                        initialIcon = app.icon,
+                                                        showName = showAppName,
+                                                        onLoadIcon = { pkg ->
+                                                            iconRepository.loadIcon(pkg)
+                                                        },
+                                                        onClick = {
+                                                            if (viewModel.launchApp(app.packageName)) {
+                                                                onAppLaunched()
+                                                            } else {
+                                                                android.widget.Toast.makeText(
+                                                                    context,
+                                                                    "无法启动该应用",
+                                                                    android.widget.Toast.LENGTH_SHORT
+                                                                ).show()
+                                                            }
+                                                        },
+                                                        onLongClick = { menuApp = app },
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    )
+                                                }
+                                            }
+                                            // 末尾不足一行时用空格补齐，保持格子宽度一致
+                                            repeat(gridColumns - item.apps.size) {
+                                                Spacer(modifier = Modifier.weight(1f))
+                                            }
+                                        }
+                                    }
                                 }
                             }
-                        },
-                        modifier = Modifier
-                            .width(30.dp)
-                            .fillMaxSize()
-                    )
+                        }
 
-                    // 应用列表
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxSize()
-                    ) {
-                        items(groupedItems, key = { it.key }) { item ->
-                            when (item) {
-                                is ListItem.Header -> SectionHeader(letter = item.letter)
-                                is ListItem.AppEntry -> AppItem(
-                                    appName = item.app.appName,
-                                    packageName = item.app.packageName,
-                                    initialIcon = item.app.icon,
-                                    onLoadIcon = { pkg -> iconRepository.loadIcon(pkg) },
-                                    onClick = {
-                                        if (viewModel.launchApp(item.app.packageName)) {
-                                            onAppLaunched()
-                                        } else {
-                                            android.widget.Toast.makeText(
-                                                context,
-                                                "无法启动该应用",
-                                                android.widget.Toast.LENGTH_SHORT
-                                            ).show()
-                                        }
-                                    },
-                                    onLongClick = { menuApp = item.app }
+                        // 右侧字母索引条
+                        AlphabetIndexBar(
+                            letters = allLetters,
+                            selectedLetter = selectedLetter,
+                            onLetterSelected = { letter ->
+                                selectedLetter = letter
+                                showBubble = true
+                                letterIndexMap[letter]?.let { target ->
+                                    scope.launch { listState.scrollToItem(target) }
+                                }
+                            },
+                            onPressedChanged = { pressed ->
+                                rightPressed = pressed
+                                if (!pressed) {
+                                    scope.launch {
+                                        delay(300)
+                                        showBubble = false
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .width(30.dp)
+                                .fillMaxSize()
+                        )
+                    }
+
+                    // 选中字母提示气泡
+                    if (showBubble && selectedLetter != null) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(76.dp)
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.95f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = selectedLetter!!,
+                                    color = Color.White,
+                                    fontSize = 34.sp,
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
                         }
                     }
-
-                    // 右侧字母索引条（内部处理点击+滑动手势）
-                    AlphabetIndexBar(
-                        letters = allLetters,
-                        selectedLetter = selectedLetter,
-                        onLetterSelected = { letter ->
-                            selectedLetter = letter
-                            showBubble = true
-                            val targetIndex = letterIndexMap[letter]
-                            if (targetIndex != null) {
-                                scope.launch { listState.scrollToItem(targetIndex) }
-                            }
-                        },
-                        onPressedChanged = { pressed ->
-                            rightPressed = pressed
-                            if (!pressed) {
-                                scope.launch {
-                                    delay(300)
-                                    showBubble = false
-                                }
-                            }
-                        },
-                        modifier = Modifier
-                            .width(30.dp)
-                            .fillMaxSize()
-                    )
-                }
-
-                // 选中字母提示气泡
-                if (showBubble && selectedLetter != null) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(76.dp)
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.95f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = selectedLetter!!,
-                                color = Color.White,
-                                fontSize = 34.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
                 }
             }
+
+            // 右上角设置按钮
+            SettingsButton(
+                displayMode = displayMode,
+                showAppName = showAppName,
+                menuExpanded = showSettingsMenu,
+                onMenuExpandedChange = { showSettingsMenu = it },
+                onModeSelected = {
+                    displayMode = it
+                    settings.displayMode = it
+                },
+                onShowNameChanged = {
+                    showAppName = it
+                    settings.showAppName = it
+                },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+            )
         }
 
         // 长按弹出的快捷菜单
@@ -267,6 +341,71 @@ fun AppLauncherScreen(
                     }
                     context.startActivity(intent)
                 }
+            )
+        }
+    }
+}
+
+/**
+ * 设置按钮及下拉菜单：切换列表/网格模式、控制网格下是否显示名称
+ */
+@Composable
+private fun SettingsButton(
+    displayMode: DisplayMode,
+    showAppName: Boolean,
+    menuExpanded: Boolean,
+    onMenuExpandedChange: (Boolean) -> Unit,
+    onModeSelected: (DisplayMode) -> Unit,
+    onShowNameChanged: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(modifier = modifier) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
+                .clickable { onMenuExpandedChange(true) },
+            contentAlignment = Alignment.Center
+        ) {
+            Text("⚙", fontSize = 18.sp)
+        }
+
+        DropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { onMenuExpandedChange(false) }
+        ) {
+            Text(
+                text = "显示模式",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+            DropdownMenuItem(
+                text = {
+                    Text(if (displayMode == DisplayMode.LIST) "✓ 列表模式" else "  列表模式")
+                },
+                onClick = {
+                    onModeSelected(DisplayMode.LIST)
+                    onMenuExpandedChange(false)
+                }
+            )
+            DropdownMenuItem(
+                text = {
+                    Text(if (displayMode == DisplayMode.GRID) "✓ 网格模式" else "  网格模式")
+                },
+                onClick = {
+                    onModeSelected(DisplayMode.GRID)
+                    onMenuExpandedChange(false)
+                }
+            )
+            Divider()
+            DropdownMenuItem(
+                text = {
+                    Text(if (showAppName) "✓ 显示应用名称" else "  显示应用名称")
+                },
+                enabled = displayMode == DisplayMode.GRID,
+                onClick = { onShowNameChanged(!showAppName) }
             )
         }
     }
@@ -362,7 +501,10 @@ private fun AppPopupMenu(
 }
 
 /**
- * 列表项类型：分组头 或 应用条目
+ * 列表项类型：
+ * - Header：分组头
+ * - AppEntry：列表模式下的单个应用
+ * - GridRow：网格模式下的一行应用
  */
 sealed class ListItem {
     abstract val key: String
@@ -374,10 +516,23 @@ sealed class ListItem {
     data class AppEntry(val app: AppInfo) : ListItem() {
         override val key = "app_${app.packageName}"
     }
+
+    data class GridRow(val letter: String, val apps: List<AppInfo>) : ListItem() {
+        override val key = "row_${letter}_${apps.firstOrNull()?.packageName}"
+    }
 }
 
 /**
- * 将应用列表展开为带分组头的扁平列表
+ * 获取列表项对应的首字母
+ */
+private fun letterOf(item: ListItem): String? = when (item) {
+    is ListItem.Header -> item.letter
+    is ListItem.AppEntry -> item.app.firstLetter
+    is ListItem.GridRow -> item.letter
+}
+
+/**
+ * 列表模式：展开为带分组头的扁平列表
  */
 private fun buildGroupedItems(apps: List<AppInfo>): List<ListItem> {
     val result = mutableListOf<ListItem>()
@@ -389,6 +544,35 @@ private fun buildGroupedItems(apps: List<AppInfo>): List<ListItem> {
         }
         result.add(ListItem.AppEntry(app))
     }
+    return result
+}
+
+/**
+ * 网格模式：每个字母分组下按列数切分成多行
+ */
+private fun buildGridItems(apps: List<AppInfo>, columns: Int): List<ListItem> {
+    val result = mutableListOf<ListItem>()
+    var currentLetter: String? = null
+    val groupApps = mutableListOf<AppInfo>()
+
+    fun flushGroup() {
+        if (currentLetter != null && groupApps.isNotEmpty()) {
+            groupApps.chunked(columns).forEach { rowApps ->
+                result.add(ListItem.GridRow(currentLetter!!, rowApps))
+            }
+            groupApps.clear()
+        }
+    }
+
+    for (app in apps) {
+        if (app.firstLetter != currentLetter) {
+            flushGroup()
+            currentLetter = app.firstLetter
+            result.add(ListItem.Header(currentLetter))
+        }
+        groupApps.add(app)
+    }
+    flushGroup()
     return result
 }
 
