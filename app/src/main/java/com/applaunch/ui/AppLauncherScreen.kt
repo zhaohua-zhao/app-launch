@@ -75,6 +75,7 @@ fun AppLauncherScreen(
     val settings = remember { AppSettings(context) }
     var displayMode by remember { mutableStateOf(settings.displayMode) }
     var showAppName by remember { mutableStateOf(settings.showAppName) }
+    var showSectionHeader by remember { mutableStateOf(settings.showSectionHeader) }
     var showSettingsMenu by remember { mutableStateOf(false) }
 
     // 字母索引集合
@@ -101,13 +102,14 @@ fun AppLauncherScreen(
             ((maxWidth - 60.dp) / 82.dp).toInt().coerceIn(2, 6)
         } else 1
 
-        // 当前模式下展开的列表项
-        val displayItems = remember(uiState.apps, displayMode, gridColumns) {
-            if (displayMode == DisplayMode.GRID) {
+        // 当前模式下展开的列表项（可根据设置过滤掉字母分组头）
+        val displayItems = remember(uiState.apps, displayMode, gridColumns, showSectionHeader) {
+            val raw = if (displayMode == DisplayMode.GRID) {
                 buildGridItems(uiState.apps, gridColumns)
             } else {
                 buildGroupedItems(uiState.apps)
             }
+            if (showSectionHeader) raw else raw.filter { it !is ListItem.Header }
         }
         val letterIndexMap = remember(displayItems) {
             buildLetterIndexMap(displayItems)
@@ -306,6 +308,7 @@ fun AppLauncherScreen(
             SettingsButton(
                 displayMode = displayMode,
                 showAppName = showAppName,
+                showSectionHeader = showSectionHeader,
                 menuExpanded = showSettingsMenu,
                 onMenuExpandedChange = { showSettingsMenu = it },
                 onModeSelected = {
@@ -315,6 +318,10 @@ fun AppLauncherScreen(
                 onShowNameChanged = {
                     showAppName = it
                     settings.showAppName = it
+                },
+                onShowHeaderChanged = {
+                    showSectionHeader = it
+                    settings.showSectionHeader = it
                 },
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -347,16 +354,18 @@ fun AppLauncherScreen(
 }
 
 /**
- * 设置按钮及下拉菜单：切换列表/网格模式、控制网格下是否显示名称
+ * 设置按钮及下拉菜单：切换列表/网格模式、控制网格下是否显示名称、是否显示字母分组行
  */
 @Composable
 private fun SettingsButton(
     displayMode: DisplayMode,
     showAppName: Boolean,
+    showSectionHeader: Boolean,
     menuExpanded: Boolean,
     onMenuExpandedChange: (Boolean) -> Unit,
     onModeSelected: (DisplayMode) -> Unit,
     onShowNameChanged: (Boolean) -> Unit,
+    onShowHeaderChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Box(modifier = modifier) {
@@ -406,6 +415,12 @@ private fun SettingsButton(
                 },
                 enabled = displayMode == DisplayMode.GRID,
                 onClick = { onShowNameChanged(!showAppName) }
+            )
+            DropdownMenuItem(
+                text = {
+                    Text(if (showSectionHeader) "✓ 显示字母分组" else "  显示字母分组")
+                },
+                onClick = { onShowHeaderChanged(!showSectionHeader) }
             )
         }
     }
@@ -577,14 +592,13 @@ private fun buildGridItems(apps: List<AppInfo>, columns: Int): List<ListItem> {
 }
 
 /**
- * 构建首字母 -> 列表下标的映射，用于索引条跳转
+ * 构建首字母 -> 列表下标的映射，用于索引条跳转。
+ * 分组头可见时定位到分组头，隐藏时定位到该字母的第一个应用。
  */
 private fun buildLetterIndexMap(items: List<ListItem>): Map<String, Int> {
     val map = mutableMapOf<String, Int>()
     items.forEachIndexed { index, item ->
-        if (item is ListItem.Header) {
-            map.putIfAbsent(item.letter, index)
-        }
+        letterOf(item)?.let { letter -> map.putIfAbsent(letter, index) }
     }
     return map
 }

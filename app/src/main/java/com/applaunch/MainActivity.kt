@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
         windowManager.defaultDisplay.getMetrics(dm)
         val params = window.attributes
         params.width = (dm.widthPixels * 0.9).toInt()
-        params.height = (dm.heightPixels * 0.6).toInt()
+        params.height = (dm.heightPixels * 0.8).toInt()
         window.attributes = params
     }
 }

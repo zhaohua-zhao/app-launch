@@ -25,6 +25,7 @@ class AppSettings(context: Context) {
     companion object {
         private const val KEY_DISPLAY_MODE = "display_mode"
         private const val KEY_SHOW_NAME = "show_app_name"
+        private const val KEY_SHOW_HEADER = "show_section_header"
     }
 
     /**
@@ -44,4 +45,11 @@ class AppSettings(context: Context) {
     var showAppName: Boolean
         get() = prefs.getBoolean(KEY_SHOW_NAME, true)
         set(value) = prefs.edit().putBoolean(KEY_SHOW_NAME, value).apply()
+
+    /**
+     * 是否在列表中显示字母分组行（横向分割条），默认显示
+     */
+    var showSectionHeader: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_HEADER, true)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_HEADER, value).apply()
 }
