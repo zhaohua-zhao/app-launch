@@ -9,13 +9,17 @@ import androidx.compose.runtime.Composable
 private val LightColors = lightColorScheme(
     primary = Primary,
     onPrimary = androidx.compose.ui.graphics.Color.White,
+    primaryContainer = PrimaryLight,
     background = Background,
-    surface = Surface
+    surface = Surface,
+    onBackground = TextPrimary,
+    onSurface = TextPrimary
 )
 
 private val DarkColors = darkColorScheme(
     primary = Primary,
-    onPrimary = androidx.compose.ui.graphics.Color.White
+    onPrimary = androidx.compose.ui.graphics.Color.White,
+    primaryContainer = PrimaryDark
 )
 
 /**

@@ -1,9 +1,10 @@
 <resources>
-    <!-- 窗口模式主题：继承 Dialog 主题实现浮窗效果 -->
+    <!-- 窗口模式主题：继承 Dialog 主题实现浮窗效果，背景透明以支持圆角 -->
     <style name="Theme.AppLauncher" parent="android:Theme.Material.Light.Dialog.NoActionBar">
-        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowIsFloating">true</item>
         <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:windowContentOverlay">@null</item>
     </style>
 </resources>

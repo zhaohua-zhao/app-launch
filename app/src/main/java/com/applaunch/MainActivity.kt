@@ -6,8 +6,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
 import com.applaunch.ui.AppLauncherScreen
 import com.applaunch.ui.theme.AppLauncherTheme
 import com.applaunch.viewmodel.AppLauncherViewModel
@@ -21,7 +25,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             AppLauncherTheme {
                 Surface(
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(16.dp)),
+                    color = MaterialTheme.colorScheme.background
                 ) {
                     AppLauncherScreen(
                         viewModel = viewModel,
@@ -41,8 +48,8 @@ class MainActivity : ComponentActivity() {
         val dm = DisplayMetrics()
         windowManager.defaultDisplay.getMetrics(dm)
         val params = window.attributes
-        params.width = (dm.widthPixels * 0.6).toInt()
-        params.height = (dm.heightPixels * 0.85).toInt()
+        params.width = (dm.widthPixels * 0.9).toInt()
+        params.height = (dm.heightPixels * 0.6).toInt()
         window.attributes = params
     }
 }

@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,7 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * 右侧垂直字母索引条：A~Z + #
+ * 垂直字母索引条：A~Z + #
  * 支持点击和上下滑动，通过 onLetterSelected 回调当前选中的字母
  */
 @Composable
@@ -36,15 +38,17 @@ fun AlphabetIndexBar(
     onPressedChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // 记录是否正在触摸，用于视觉反馈
     var isPressed by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
             .padding(vertical = 8.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(if (isPressed) Color(0x33000000) else Color.Transparent)
-            .padding(horizontal = 6.dp, vertical = 4.dp)
+            .background(
+                if (isPressed) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                else Color.Transparent
+            )
+            .padding(horizontal = 4.dp, vertical = 4.dp)
             .pointerInput(letters) {
                 awaitPointerEventScope {
                     while (true) {
@@ -55,19 +59,16 @@ fun AlphabetIndexBar(
 
                         when {
                             change.pressed && change.previousPressed -> {
-                                // 滑动中
                                 isPressed = true
                                 onPressedChanged(true)
                                 if (letter != null) onLetterSelected(letter)
                             }
                             change.pressed && !change.previousPressed -> {
-                                // 按下
                                 isPressed = true
                                 onPressedChanged(true)
                                 if (letter != null) onLetterSelected(letter)
                             }
                             !change.pressed && change.previousPressed -> {
-                                // 抬起
                                 isPressed = false
                                 onPressedChanged(false)
                             }
@@ -83,14 +84,19 @@ fun AlphabetIndexBar(
             val isSelected = letter == selectedLetter
             Box(
                 modifier = Modifier
-                    .size(width = 18.dp, height = 14.dp),
+                    .size(width = 20.dp, height = 16.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isSelected) MaterialTheme.colorScheme.primary
+                        else Color.Transparent
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = letter,
-                    fontSize = if (isSelected) 12.sp else 10.sp,
+                    fontSize = 11.sp,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                    color = if (isSelected) Color(0xFF1976D2) else Color(0xFF666666)
+                    color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
