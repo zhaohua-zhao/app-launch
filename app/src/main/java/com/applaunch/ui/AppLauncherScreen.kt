@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,7 +59,7 @@ fun AppLauncherScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val uiState = viewModel.uiState
+    val uiState by viewModel.uiState.collectAsState()
 
     // 字母索引集合
     val allLetters = remember { ('A'..'Z').map { it.toString() } + "#" }
@@ -77,8 +78,8 @@ fun AppLauncherScreen(
     var showBubble by remember { mutableStateOf(false) }
 
     // 将应用列表展开为带分组头的扁平列表，并记录每个首字母对应的列表下标
-    val groupedItems = remember(uiState.value.apps) {
-        buildGroupedItems(uiState.value.apps)
+    val groupedItems = remember(uiState.apps) {
+        buildGroupedItems(uiState.apps)
     }
     val letterIndexMap = remember(groupedItems) {
         buildLetterIndexMap(groupedItems)
@@ -105,12 +106,12 @@ fun AppLauncherScreen(
     Box(modifier = modifier.fillMaxSize()) {
         // 主内容区
         when {
-            uiState.value.isLoading -> {
+            uiState.isLoading -> {
                 LoadingView()
             }
-            uiState.value.error != null -> {
+            uiState.error != null -> {
                 ErrorView(
-                    message = uiState.value.error!!,
+                    message = uiState.error!!,
                     onRetry = { viewModel.loadApps() }
                 )
             }
