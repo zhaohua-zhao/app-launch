@@ -85,7 +85,10 @@ fun AppLauncherScreen(
         buildLetterIndexMap(groupedItems)
     }
 
-    // 监听列表滚动，同步高亮当前可见的首字母
+    // 记录上一次显示气泡的字母，避免同一字母重复弹出
+    var lastBubbleLetter by remember { mutableStateOf<String?>(null) }
+
+    // 监听列表滚动，同步高亮当前可见的首字母，并在字母变化时弹出气泡
     LaunchedEffect(listState) {
         snapshotFlow {
             val firstVisible = listState.firstVisibleItemIndex
@@ -99,6 +102,19 @@ fun AppLauncherScreen(
             // 仅在用户未操作索引条时同步，避免与用户手动选择冲突
             if (!indexBarPressed) {
                 selectedLetter = letter
+                // 左侧滑动时，字母发生变化则弹出气泡提示
+                if (letter != null && letter != lastBubbleLetter) {
+                    lastBubbleLetter = letter
+                    showBubble = true
+                    // 短暂显示后自动隐藏
+                    launch {
+                        delay(600)
+                        // 若期间没有新的字母变化，则隐藏气泡
+                        if (lastBubbleLetter == letter) {
+                            showBubble = false
+                        }
+                    }
+                }
             }
         }
     }
