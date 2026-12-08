@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.applaunch.data.AppInfo
 import com.applaunch.data.AppRepository
+import com.applaunch.data.RecentAppInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,7 +17,10 @@ import kotlinx.coroutines.launch
 data class AppListUiState(
     val apps: List<AppInfo> = emptyList(),
     val isLoading: Boolean = true,
-    val error: String? = null
+    val error: String? = null,
+    val recentApps: List<RecentAppInfo> = emptyList(),
+    val usageAccessGranted: Boolean = false,
+    val isRecentLoading: Boolean = false
 )
 
 /**
@@ -64,6 +68,23 @@ class AppLauncherViewModel(application: Application) : AndroidViewModel(applicat
                     )
                 }
             }
+
+            loadRecentApps()
+        }
+    }
+
+    /**
+     * 加载近期应用：近 30 天打开过的应用，按使用频率降序
+     */
+    fun loadRecentApps() {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isRecentLoading = true)
+            val result = repository.loadRecentApps(_uiState.value.apps)
+            _uiState.value = _uiState.value.copy(
+                recentApps = result.apps,
+                usageAccessGranted = result.usageAccessGranted,
+                isRecentLoading = false
+            )
         }
     }
 
@@ -81,6 +102,8 @@ class AppLauncherViewModel(application: Application) : AndroidViewModel(applicat
      * 启动指定包名的应用
      */
     fun launchApp(packageName: String): Boolean {
-        return repository.launchApp(packageName)
+        val launched = repository.launchApp(packageName)
+        if (launched) repository.recordLaunch(packageName)
+        return launched
     }
 }

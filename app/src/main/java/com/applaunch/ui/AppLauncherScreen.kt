@@ -1,8 +1,10 @@
 package com.applaunch.ui
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -19,6 +21,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -47,8 +51,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.applaunch.data.AppInfo
+import com.applaunch.data.AppRepository
 import com.applaunch.data.AppSettings
 import com.applaunch.data.DisplayMode
+import com.applaunch.data.RecentAppInfo
 import com.applaunch.ui.components.AppGridItem
 import com.applaunch.ui.components.AppItem
 import com.applaunch.ui.components.AlphabetIndexBar
@@ -61,6 +67,7 @@ import kotlinx.coroutines.launch
  * 包含：应用列表（列表/网格两种模式）+ 两侧字母索引条 + 字母气泡 + 设置菜单 + 长按快捷菜单
  * @param onAppLaunched 成功启动其他应用后的回调（用于关闭自身）
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AppLauncherScreen(
     viewModel: AppLauncherViewModel,
@@ -70,7 +77,7 @@ fun AppLauncherScreen(
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
     // 复用一个 Repository 实例用于异步加载图标
-    val iconRepository = remember(context) { com.applaunch.data.AppRepository(context) }
+    val iconRepository = remember(context) { AppRepository(context) }
 
     // 用户设置
     val settings = remember { AppSettings(context) }
@@ -85,6 +92,12 @@ fun AppLauncherScreen(
     // 列表滚动状态
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+
+    // 左右滑动分页：0 = 全部应用，1 = 近期应用
+    val pagerState = rememberPagerState(initialPage = 0) { 2 }
+    LaunchedEffect(pagerState.currentPage) {
+        if (pagerState.currentPage == 1) viewModel.loadRecentApps()
+    }
 
     // 当前选中的字母（用于索引条高亮和气泡显示）
     var selectedLetter by remember { mutableStateOf<String?>(null) }
@@ -151,8 +164,14 @@ fun AppLauncherScreen(
             }
         }
 
-        Box(modifier = Modifier.fillMaxSize()) {
-            // 主内容区
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize()
+        ) { page ->
+            when (page) {
+                0 -> {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        // 主内容区
             when {
                 uiState.isLoading -> {
                     LoadingView()
@@ -330,10 +349,33 @@ fun AppLauncherScreen(
                     showSectionHeader = it
                     settings.showSectionHeader = it
                 },
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(8.dp)
-            )
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                    )
+                }
+            }
+                1 -> RecentAppsPage(
+                    apps = uiState.recentApps,
+                    usageAccessGranted = uiState.usageAccessGranted,
+                    isLoading = uiState.isRecentLoading,
+                    iconRepository = iconRepository,
+                    onLaunch = { packageName ->
+                        if (viewModel.launchApp(packageName)) {
+                            onAppLaunched()
+                        } else {
+                            android.widget.Toast.makeText(
+                                context,
+                                "无法启动该应用",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
+                    onLongClick = { app -> menuApp = app },
+                    onRequestUsageAccess = { openUsageAccessSettings(context) },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
 
         // 长按弹出的快捷菜单
@@ -357,6 +399,115 @@ fun AppLauncherScreen(
                 }
             )
         }
+    }
+}
+
+/**
+ * 近期应用页：只显示近 30 天打开过的应用，按使用次数降序排列。
+ * 左滑进入，右滑返回全部应用。
+ */
+@Composable
+private fun RecentAppsPage(
+    apps: List<RecentAppInfo>,
+    usageAccessGranted: Boolean,
+    isLoading: Boolean,
+    iconRepository: AppRepository,
+    onLaunch: (String) -> Unit,
+    onLongClick: (AppInfo) -> Unit,
+    onRequestUsageAccess: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 12.dp, vertical = 16.dp)
+    ) {
+        Text(
+            text = "近期应用",
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = "近 30 天 · 按使用频率排序",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        if (!usageAccessGranted) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(12.dp)
+            ) {
+                Text(
+                    text = "未获取使用记录权限，目前只统计从本启动器打开的应用。",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                TextButton(onClick = onRequestUsageAccess) {
+                    Text("授予使用权限", fontSize = 12.sp)
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+
+        when {
+            isLoading -> LoadingView()
+            apps.isEmpty() -> Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "近 30 天暂无使用记录",
+                    fontSize = 14.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            else -> LazyColumn(modifier = Modifier.weight(1f)) {
+                items(apps, key = { it.app.packageName }) { recent ->
+                    AppItem(
+                        appName = "${recent.app.appName}  ·  ${recent.useCount} 次",
+                        packageName = recent.app.packageName,
+                        initialIcon = recent.app.icon,
+                        onLoadIcon = { packageName -> iconRepository.loadIcon(packageName) },
+                        onClick = { onLaunch(recent.app.packageName) },
+                        onLongClick = { onLongClick(recent.app) }
+                    )
+                }
+            }
+        }
+
+        Text(
+            text = "向右滑动返回全部应用",
+            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .padding(top = 8.dp)
+        )
+    }
+}
+
+/** 打开系统「使用情况访问权限」设置页 */
+private fun openUsageAccessSettings(context: Context) {
+    val usageIntent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    try {
+        context.startActivity(usageIntent)
+    } catch (e: Exception) {
+        val detailIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.fromParts("package", context.packageName, null)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(detailIntent)
     }
 }
 

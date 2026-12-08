@@ -39,6 +39,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // 从系统设置页授予使用权限返回后，刷新近期应用
+        viewModel.loadRecentApps()
+    }
+
     /**
      * 窗口附加到 WindowManager 时设置浮窗尺寸。
      * Dialog 主题下必须在此回调中设置，onCreate 中设置会被覆盖。
