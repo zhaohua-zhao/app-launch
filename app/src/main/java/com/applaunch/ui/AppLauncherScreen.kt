@@ -1,12 +1,18 @@
 package com.applaunch.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.widget.Toast
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -15,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,9 +52,14 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.applaunch.data.AppInfo
@@ -55,9 +67,12 @@ import com.applaunch.data.AppRepository
 import com.applaunch.data.AppSettings
 import com.applaunch.data.DisplayMode
 import com.applaunch.data.RecentAppInfo
+import com.applaunch.ui.components.AppActionMenu
 import com.applaunch.ui.components.AppGridItem
 import com.applaunch.ui.components.AppItem
 import com.applaunch.ui.components.AlphabetIndexBar
+import com.applaunch.ui.theme.Glass
+import com.applaunch.ui.theme.OceanPalettes
 import com.applaunch.viewmodel.AppLauncherViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -72,6 +87,8 @@ import kotlinx.coroutines.launch
 fun AppLauncherScreen(
     viewModel: AppLauncherViewModel,
     onAppLaunched: () -> Unit = {},
+    currentPaletteId: String = OceanPalettes.DEFAULT_ID,
+    onPaletteSelected: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -107,6 +124,59 @@ fun AppLauncherScreen(
     val indexBarPressed = leftPressed || rightPressed
     // 长按菜单状态
     var menuApp by remember { mutableStateOf<AppInfo?>(null) }
+
+    // 长按菜单打开时加载该应用的 shortcuts，关闭时清空
+    LaunchedEffect(menuApp?.packageName) {
+        val pkg = menuApp?.packageName
+        if (pkg != null) viewModel.loadShortcuts(pkg) else viewModel.clearShortcuts()
+    }
+
+    // 应用长按快捷菜单：菜单锚定在对应的应用项上
+    val renderAppMenu: @Composable (AppInfo, DpOffset) -> Unit = { app, offset ->
+        AppActionMenu(
+            appName = app.appName,
+            packageName = app.packageName,
+            expanded = menuApp?.packageName == app.packageName,
+            shortcuts = uiState.shortcuts,
+            isShortcutsLoading = uiState.isShortcutsLoading,
+            onShortcutClick = { shortcut ->
+                menuApp = null
+                if (!viewModel.launchShortcut(shortcut)) {
+                    if (viewModel.launchApp(app.packageName)) onAppLaunched()
+                    else android.widget.Toast.makeText(
+                        context,
+                        "无法打开该快捷方式",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    onAppLaunched()
+                }
+            },
+            onDismiss = { menuApp = null },
+            onLaunch = {
+                menuApp = null
+                if (viewModel.launchApp(app.packageName)) onAppLaunched()
+            },
+            onAppInfo = {
+                menuApp = null
+                openAppInfo(context, app.packageName)
+            },
+            onUninstall = {
+                menuApp = null
+                uninstallApp(context, app.packageName)
+            },
+            onShare = {
+                menuApp = null
+                shareApp(context, app)
+            },
+            onCopyPackage = {
+                menuApp = null
+                copyPackageName(context, app.packageName)
+            },
+            offset = offset
+        )
+    }
+
     // 气泡显示控制
     var showBubble by remember { mutableStateOf(false) }
 
@@ -164,6 +234,14 @@ fun AppLauncherScreen(
             }
         }
 
+        // 顶部页面切换指示器（全部应用 / 近期应用）
+        PageIndicator(
+            currentPage = pagerState.currentPage,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 10.dp)
+        )
+
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize()
@@ -183,7 +261,7 @@ fun AppLauncherScreen(
                     )
                 }
                 else -> {
-                    Row(modifier = Modifier.fillMaxSize()) {
+                    Row(modifier = Modifier.fillMaxSize().padding(top = 48.dp)) {
                         // 左侧字母索引条
                         AlphabetIndexBar(
                             letters = allLetters,
@@ -235,7 +313,8 @@ fun AppLauncherScreen(
                                                 ).show()
                                             }
                                         },
-                                        onLongClick = { menuApp = item.app }
+                                        onLongClick = { menuApp = item.app },
+                                        menu = { renderAppMenu(item.app, DpOffset(8.dp, 56.dp)) }
                                     )
                                     is ListItem.GridRow -> {
                                         Row(
@@ -265,7 +344,8 @@ fun AppLauncherScreen(
                                                             }
                                                         },
                                                         onLongClick = { menuApp = app },
-                                                        modifier = Modifier.fillMaxWidth()
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        menu = { renderAppMenu(app, DpOffset(8.dp, 88.dp)) }
                                                     )
                                                 }
                                             }
@@ -314,15 +394,17 @@ fun AppLauncherScreen(
                             Box(
                                 modifier = Modifier
                                     .size(76.dp)
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.95f)),
+                                    .shadow(8.dp, RoundedCornerShape(22.dp), ambientColor = Glass.Shadow, spotColor = Glass.Shadow)
+                                    .clip(RoundedCornerShape(22.dp))
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.94f))
+                                    .border(1.dp, MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.25f), RoundedCornerShape(22.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = selectedLetter!!,
-                                    color = Color.White,
-                                    fontSize = 34.sp,
-                                    fontWeight = FontWeight.Bold
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    fontSize = 30.sp,
+                                    fontWeight = FontWeight.Medium
                                 )
                             }
                         }
@@ -335,8 +417,10 @@ fun AppLauncherScreen(
                 displayMode = displayMode,
                 showAppName = showAppName,
                 showSectionHeader = showSectionHeader,
+                currentPaletteId = currentPaletteId,
                 menuExpanded = showSettingsMenu,
                 onMenuExpandedChange = { showSettingsMenu = it },
+                onPaletteSelected = onPaletteSelected,
                 onModeSelected = {
                     displayMode = it
                     settings.displayMode = it
@@ -372,32 +456,55 @@ fun AppLauncherScreen(
                         }
                     },
                     onLongClick = { app -> menuApp = app },
+                    menu = { app -> renderAppMenu(app, DpOffset(8.dp, 56.dp)) },
                     onRequestUsageAccess = { openUsageAccessSettings(context) },
                     modifier = Modifier.fillMaxSize()
                 )
             }
         }
+    }
+}
 
-        // 长按弹出的快捷菜单
-        menuApp?.let { app ->
-            AppPopupMenu(
-                app = app,
-                onDismiss = { menuApp = null },
-                onAppInfo = {
-                    menuApp = null
-                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                        data = Uri.fromParts("package", app.packageName, null)
-                    }
-                    context.startActivity(intent)
-                },
-                onUninstall = {
-                    menuApp = null
-                    val intent = Intent(Intent.ACTION_UNINSTALL_PACKAGE).apply {
-                        data = Uri.fromParts("package", app.packageName, null)
-                    }
-                    context.startActivity(intent)
-                }
-            )
+/**
+ * 顶部页面切换指示器：玻璃胶囊内两个标签，高亮当前页。
+ */
+@Composable
+private fun PageIndicator(
+    currentPage: Int,
+    modifier: Modifier = Modifier
+) {
+    val isDark = isSystemInDarkTheme()
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        modifier = modifier
+            .shadow(elevation = 2.dp, shape = shape, ambientColor = Glass.Shadow, spotColor = Glass.Shadow)
+            .clip(shape)
+            .background(Glass.surfaceColor(isDark, 0.95f))
+            .border(1.dp, Glass.borderColor(isDark), shape)
+            .padding(horizontal = 5.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val pages = listOf("全部", "近期")
+        val selectedBg = Glass.selectedContainer()
+        pages.forEachIndexed { index, label ->
+            val selected = index == currentPage
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                        if (selected) selectedBg else Color.Transparent
+                    )
+                    .padding(horizontal = 16.dp, vertical = 5.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    fontSize = 12.sp,
+                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
@@ -414,17 +521,18 @@ private fun RecentAppsPage(
     iconRepository: AppRepository,
     onLaunch: (String) -> Unit,
     onLongClick: (AppInfo) -> Unit,
+    menu: @Composable (AppInfo) -> Unit,
     onRequestUsageAccess: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 12.dp, vertical = 16.dp)
+            .padding(start = 12.dp, end = 12.dp, top = 52.dp, bottom = 16.dp)
     ) {
         Text(
             text = "近期应用",
-            fontSize = 20.sp,
+            fontSize = 22.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface
         )
@@ -437,11 +545,15 @@ private fun RecentAppsPage(
         Spacer(modifier = Modifier.height(10.dp))
 
         if (!usageAccessGranted) {
+            val isDark = isSystemInDarkTheme()
+            val tipShape = RoundedCornerShape(14.dp)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .shadow(elevation = 3.dp, shape = tipShape, ambientColor = Glass.Shadow, spotColor = Glass.Shadow)
+                    .clip(tipShape)
+                    .background(Glass.surfaceColor(isDark, 0.8f))
+                    .border(1.dp, Glass.borderColor(isDark), tipShape)
                     .padding(12.dp)
             ) {
                 Text(
@@ -478,7 +590,8 @@ private fun RecentAppsPage(
                         initialIcon = recent.app.icon,
                         onLoadIcon = { packageName -> iconRepository.loadIcon(packageName) },
                         onClick = { onLaunch(recent.app.packageName) },
-                        onLongClick = { onLongClick(recent.app) }
+                        onLongClick = { onLongClick(recent.app) },
+                        menu = { menu(recent.app) }
                     )
                 }
             }
@@ -519,67 +632,179 @@ private fun SettingsButton(
     displayMode: DisplayMode,
     showAppName: Boolean,
     showSectionHeader: Boolean,
+    currentPaletteId: String,
     menuExpanded: Boolean,
     onMenuExpandedChange: (Boolean) -> Unit,
+    onPaletteSelected: (String) -> Unit,
     onModeSelected: (DisplayMode) -> Unit,
     onShowNameChanged: (Boolean) -> Unit,
     onShowHeaderChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Box(modifier = modifier) {
+        val isDark = isSystemInDarkTheme()
+        // 二级子菜单状态：false 显示主设置，true 显示配色方案列表
+        var showPaletteSubmenu by remember { mutableStateOf(false) }
+        val iconColor = MaterialTheme.colorScheme.onSurface
+        val iconBase = Glass.surfaceColor(isDark, 0.5f)
         Box(
             modifier = Modifier
-                .size(36.dp)
+                .size(38.dp)
+                .shadow(elevation = 2.dp, shape = CircleShape, ambientColor = Glass.Shadow, spotColor = Glass.Shadow)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
+                .background(Glass.surfaceColor(isDark, 0.95f))
+                .border(1.dp, Glass.borderColor(isDark), CircleShape)
                 .clickable { onMenuExpandedChange(true) },
             contentAlignment = Alignment.Center
         ) {
-            Text("⚙", fontSize = 18.sp)
+            Canvas(modifier = Modifier.size(20.dp)) {
+                val w = size.width
+                val h = size.height
+                val strokeWidth = w * 0.09f
+                val rows = listOf(0.28f, 0.50f, 0.72f)
+                val knobX = listOf(0.62f, 0.38f, 0.56f)
+                rows.forEachIndexed { index, rowY ->
+                    drawLine(
+                        color = iconColor,
+                        start = Offset(w * 0.08f, h * rowY),
+                        end = Offset(w * 0.92f, h * rowY),
+                        strokeWidth = strokeWidth,
+                        cap = StrokeCap.Round
+                    )
+                    drawCircle(
+                        color = iconBase,
+                        radius = w * 0.13f,
+                        center = Offset(w * knobX[index], h * rowY)
+                    )
+                    drawCircle(
+                        color = iconColor,
+                        radius = w * 0.13f,
+                        center = Offset(w * knobX[index], h * rowY),
+                        style = Stroke(width = strokeWidth)
+                    )
+                }
+            }
         }
 
         DropdownMenu(
             expanded = menuExpanded,
-            onDismissRequest = { onMenuExpandedChange(false) }
+            onDismissRequest = {
+                onMenuExpandedChange(false)
+                showPaletteSubmenu = false
+            },
+            modifier = Modifier.heightIn(max = 460.dp)
         ) {
-            Text(
-                text = "显示模式",
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-            )
-            DropdownMenuItem(
-                text = {
-                    Text(if (displayMode == DisplayMode.LIST) "✓ 列表模式" else "  列表模式")
-                },
-                onClick = {
-                    onModeSelected(DisplayMode.LIST)
-                    onMenuExpandedChange(false)
+            if (showPaletteSubmenu) {
+                // ===== 二级子菜单：配色方案 =====
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = "‹  返回设置",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    },
+                    onClick = { showPaletteSubmenu = false }
+                )
+                Divider(color = Glass.dividerColor(isDark), thickness = 0.5.dp)
+                OceanPalettes.grouped.forEach { (category, palettes) ->
+                    Text(
+                        text = category,
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                    )
+                    palettes.forEach { palette ->
+                        val selected = palette.id == currentPaletteId
+                        DropdownMenuItem(
+                            text = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    // 双色圆点：浅色模式主色 + 深色模式主色
+                                    Box(
+                                        modifier = Modifier
+                                            .size(14.dp)
+                                            .clip(CircleShape)
+                                            .background(palette.light.primary)
+                                    )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(14.dp)
+                                            .clip(CircleShape)
+                                            .background(palette.dark.primary)
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Text(
+                                        text = if (selected) "✓ ${palette.name}" else "  ${palette.name}",
+                                        fontSize = 13.sp,
+                                        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal
+                                    )
+                                }
+                            },
+                            onClick = {
+                                onPaletteSelected(palette.id)
+                                // 保持子菜单展开，方便连续对比切换效果
+                            }
+                        )
+                    }
                 }
-            )
-            DropdownMenuItem(
-                text = {
-                    Text(if (displayMode == DisplayMode.GRID) "✓ 网格模式" else "  网格模式")
-                },
-                onClick = {
-                    onModeSelected(DisplayMode.GRID)
-                    onMenuExpandedChange(false)
-                }
-            )
-            Divider()
-            DropdownMenuItem(
-                text = {
-                    Text(if (showAppName) "✓ 显示应用名称" else "  显示应用名称")
-                },
-                enabled = displayMode == DisplayMode.GRID,
-                onClick = { onShowNameChanged(!showAppName) }
-            )
-            DropdownMenuItem(
-                text = {
-                    Text(if (showSectionHeader) "✓ 显示字母分组" else "  显示字母分组")
-                },
-                onClick = { onShowHeaderChanged(!showSectionHeader) }
-            )
+            } else {
+                // ===== 主菜单 =====
+                DropdownMenuItem(
+                    text = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("配色方案", fontSize = 14.sp)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "${OceanPalettes.byId(currentPaletteId).name}  ›",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
+                    onClick = { showPaletteSubmenu = true }
+                )
+                Divider(color = Glass.dividerColor(isDark), thickness = 0.5.dp)
+                Text(
+                    text = "显示模式",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+                DropdownMenuItem(
+                    text = {
+                        Text(if (displayMode == DisplayMode.LIST) "✓ 列表模式" else "  列表模式")
+                    },
+                    onClick = {
+                        onModeSelected(DisplayMode.LIST)
+                        onMenuExpandedChange(false)
+                    }
+                )
+                DropdownMenuItem(
+                    text = {
+                        Text(if (displayMode == DisplayMode.GRID) "✓ 网格模式" else "  网格模式")
+                    },
+                    onClick = {
+                        onModeSelected(DisplayMode.GRID)
+                        onMenuExpandedChange(false)
+                    }
+                )
+                Divider(color = Glass.dividerColor(isDark), thickness = 0.5.dp)
+                DropdownMenuItem(
+                    text = {
+                        Text(if (showAppName) "✓ 显示应用名称" else "  显示应用名称")
+                    },
+                    enabled = displayMode == DisplayMode.GRID,
+                    onClick = { onShowNameChanged(!showAppName) }
+                )
+                DropdownMenuItem(
+                    text = {
+                        Text(if (showSectionHeader) "✓ 显示字母分组" else "  显示字母分组")
+                    },
+                    onClick = { onShowHeaderChanged(!showSectionHeader) }
+                )
+            }
         }
     }
 }
@@ -589,16 +814,23 @@ private fun SettingsButton(
  */
 @Composable
 private fun SectionHeader(letter: String) {
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        Box(
+            modifier = Modifier
+                .size(width = 3.dp, height = 14.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(MaterialTheme.colorScheme.primary)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = letter,
             fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.primary
         )
     }
@@ -648,28 +880,54 @@ private fun ErrorView(message: String, onRetry: () -> Unit) {
     }
 }
 
-/**
- * 长按快捷菜单
- */
-@Composable
-private fun AppPopupMenu(
-    app: AppInfo,
-    onDismiss: () -> Unit,
-    onAppInfo: () -> Unit,
-    onUninstall: () -> Unit
-) {
-    DropdownMenu(
-        expanded = true,
-        onDismissRequest = onDismiss
-    ) {
-        DropdownMenuItem(
-            text = { Text("应用信息") },
-            onClick = onAppInfo
-        )
-        DropdownMenuItem(
-            text = { Text("卸载") },
-            onClick = onUninstall
-        )
+/** 打开应用详情设置页 */
+private fun openAppInfo(context: Context, packageName: String) {
+    try {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.fromParts("package", packageName, null)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    } catch (e: Exception) {
+        Toast.makeText(context, "无法打开应用详情", Toast.LENGTH_SHORT).show()
+    }
+}
+
+/** 卸载应用；系统应用或不可卸载的应用由系统给出提示 */
+private fun uninstallApp(context: Context, packageName: String) {
+    try {
+        val intent = Intent(Intent.ACTION_UNINSTALL_PACKAGE).apply {
+            data = Uri.fromParts("package", packageName, null)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    } catch (e: Exception) {
+        Toast.makeText(context, "该应用无法卸载", Toast.LENGTH_SHORT).show()
+    }
+}
+
+/** 分享应用名称与包名 */
+private fun shareApp(context: Context, app: AppInfo) {
+    try {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, app.appName)
+            putExtra(Intent.EXTRA_TEXT, "推荐应用：${app.appName}\n包名：${app.packageName}")
+        }
+        context.startActivity(Intent.createChooser(intent, "分享应用"))
+    } catch (e: Exception) {
+        Toast.makeText(context, "没有可用的分享应用", Toast.LENGTH_SHORT).show()
+    }
+}
+
+/** 复制应用包名到剪贴板 */
+private fun copyPackageName(context: Context, packageName: String) {
+    try {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText("应用包名", packageName))
+        Toast.makeText(context, "已复制包名", Toast.LENGTH_SHORT).show()
+    } catch (e: Exception) {
+        Toast.makeText(context, "复制失败", Toast.LENGTH_SHORT).show()
     }
 }
 

@@ -26,7 +26,15 @@ class AppSettings(context: Context) {
         private const val KEY_DISPLAY_MODE = "display_mode"
         private const val KEY_SHOW_NAME = "show_app_name"
         private const val KEY_SHOW_HEADER = "show_section_header"
+        private const val KEY_PALETTE_ID = "palette_id"
     }
+
+    /**
+     * 当前海洋配色方案 ID，默认「深海沉静」
+     */
+    var paletteId: String
+        get() = prefs.getString(KEY_PALETTE_ID, "deep_sea") ?: "deep_sea"
+        set(value) = prefs.edit().putString(KEY_PALETTE_ID, value).apply()
 
     /**
      * 当前显示模式，默认列表模式

@@ -1,12 +1,13 @@
 package com.applaunch.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -19,13 +20,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.applaunch.ui.theme.Glass
 
 /**
  * 垂直字母索引条：A~Z + #
@@ -45,16 +46,19 @@ fun AlphabetIndexBar(
     // 用 rememberUpdatedState 保证手势循环中始终调用最新回调
     val currentOnLetterSelected by rememberUpdatedState(onLetterSelected)
     val currentOnPressedChanged by rememberUpdatedState(onPressedChanged)
+    val isDark = isSystemInDarkTheme()
+    val selectedBg = Glass.selectedContainer()
 
     Column(
         modifier = modifier
             .padding(vertical = 8.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(
-                if (isPressed) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
-                else Color.Transparent
+                Glass.surfaceColor(isDark, if (isPressed) 0.8f else 0.5f)
+                    .copy(alpha = if (isPressed) 0.90f else 0.58f)
             )
-            .padding(horizontal = 4.dp, vertical = 4.dp)
+            .border(1.dp, Glass.borderColor(isDark), RoundedCornerShape(20.dp))
+            .padding(horizontal = 4.dp, vertical = 6.dp)
             .pointerInput(letters) {
                 awaitPointerEventScope {
                     while (true) {
@@ -90,19 +94,17 @@ fun AlphabetIndexBar(
             val isSelected = letter == selectedLetter
             Box(
                 modifier = Modifier
-                    .size(width = 20.dp, height = 16.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (isSelected) MaterialTheme.colorScheme.primary
-                        else Color.Transparent
-                    ),
+                    .size(width = 22.dp, height = 18.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .then(if (isSelected) Modifier.background(selectedBg) else Modifier),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = letter,
                     fontSize = 11.sp,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                    color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                    fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

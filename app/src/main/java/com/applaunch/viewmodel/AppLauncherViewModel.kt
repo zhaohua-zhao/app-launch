@@ -5,6 +5,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.applaunch.data.AppInfo
 import com.applaunch.data.AppRepository
+import com.applaunch.data.AppShortcutInfo
+import com.applaunch.data.AppShortcutRepository
 import com.applaunch.data.RecentAppInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,7 +22,9 @@ data class AppListUiState(
     val error: String? = null,
     val recentApps: List<RecentAppInfo> = emptyList(),
     val usageAccessGranted: Boolean = false,
-    val isRecentLoading: Boolean = false
+    val isRecentLoading: Boolean = false,
+    val shortcuts: List<AppShortcutInfo> = emptyList(),
+    val isShortcutsLoading: Boolean = false
 )
 
 /**
@@ -30,6 +34,7 @@ data class AppListUiState(
 class AppLauncherViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = AppRepository(application)
+    private val shortcutRepository = AppShortcutRepository(application)
 
     private val _uiState = MutableStateFlow(AppListUiState())
     val uiState: StateFlow<AppListUiState> = _uiState.asStateFlow()
@@ -99,11 +104,37 @@ class AppLauncherViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     /**
+     * 加载指定应用的 shortcuts（长按菜单打开时调用）
+     */
+    fun loadShortcuts(packageName: String) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isShortcutsLoading = true, shortcuts = emptyList())
+            val shortcuts = shortcutRepository.loadShortcuts(packageName)
+            _uiState.value = _uiState.value.copy(
+                shortcuts = shortcuts,
+                isShortcutsLoading = false
+            )
+        }
+    }
+
+    /** 清空 shortcuts 状态（长按菜单关闭时调用） */
+    fun clearShortcuts() {
+        _uiState.value = _uiState.value.copy(shortcuts = emptyList(), isShortcutsLoading = false)
+    }
+
+    /**
      * 启动指定包名的应用
      */
     fun launchApp(packageName: String): Boolean {
         val launched = repository.launchApp(packageName)
         if (launched) repository.recordLaunch(packageName)
+        return launched
+    }
+
+    /** 启动应用快捷方式 */
+    fun launchShortcut(shortcut: AppShortcutInfo): Boolean {
+        val launched = shortcutRepository.launchShortcut(shortcut)
+        if (launched) repository.recordLaunch(shortcut.packageName)
         return launched
     }
 }
