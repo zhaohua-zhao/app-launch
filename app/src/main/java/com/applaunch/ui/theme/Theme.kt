@@ -7,10 +7,12 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import com.applaunch.util.rememberReduceMotion
 
 /**
  * 应用主题：Material3 浅色/深色自适应。
- * @param palette 当前选中的海洋配色方案，由用户设置项决定
+ * 签名与 1.0.x 保持一致，MainActivity 调用点无需改动。
+ * @param palette 当前选中的强调色档，由用户设置项决定
  */
 @Composable
 fun AppLauncherTheme(
@@ -18,7 +20,12 @@ fun AppLauncherTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
-    val colors = if (darkTheme) palette.dark else palette.light
+    // 权威 token 层：中性体系 + 当前档位的 4 个强调色
+    val app = appColors(darkTheme, AccentTone.of(palette.id))
+    // 兼容旧组件（Glass / OceanDecorations / 各页面）的 PaletteColors，与 app 同源
+    val colors = app.toPaletteColors()
+    // 只读取系统开关并挂到 CompositionLocal，P2 才在动效处真正接入
+    val reduceMotion = rememberReduceMotion()
 
     // surfaceTint 置透明，避免 Material3 弹层被主色染上一层薄雾，保持配色干净
     val colorScheme = if (darkTheme) {
@@ -61,7 +68,9 @@ fun AppLauncherTheme(
 
     CompositionLocalProvider(
         LocalOceanPalette provides palette,
-        LocalPaletteColors provides colors
+        LocalPaletteColors provides colors,
+        LocalAppColors provides app,
+        LocalReduceMotion provides reduceMotion
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

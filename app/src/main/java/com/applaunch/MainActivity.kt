@@ -34,13 +34,13 @@ class MainActivity : ComponentActivity() {
         val settings = AppSettings(this)
         setContent {
             // 配色方案状态提升到这里，切换时整个主题与背景随之重组
-            var palette by remember { mutableStateOf(OceanPalettes.byId(settings.paletteId)) }
+            var palette by remember { mutableStateOf(OceanPalettes.byId(settings.accentId)) }
             AppLauncherTheme(palette = palette) {
                 val darkTheme = isSystemInDarkTheme()
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(RoundedCornerShape(24.dp))
+                        .clip(RoundedCornerShape(28.dp))
                         .background(Glass.backgroundBrush(darkTheme))
                 ) {
                     // 海洋元素装饰层：海浪/气泡/光束/小鱼，仅作背景不拦截点击
@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
                         onAppLaunched = { finish() },
                         currentPaletteId = palette.id,
                         onPaletteSelected = { id ->
-                            settings.paletteId = id
+                            settings.accentId = id
                             palette = OceanPalettes.byId(id)
                         }
                     )

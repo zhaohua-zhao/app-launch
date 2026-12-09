@@ -20,8 +20,8 @@ android {
         applicationId = "com.applaunch"
         minSdk = 26
         targetSdk = 34
-        versionCode = 21
-        versionName = "1.0.21"
+        versionCode = 22
+        versionName = "2.0.0"
     }
 
     signingConfigs {

@@ -1,45 +1,48 @@
 package com.applaunch.ui.components
 
 import android.graphics.drawable.Drawable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.applaunch.ui.theme.Glass
+import com.applaunch.ui.theme.AppMotion
+import com.applaunch.ui.theme.AppShapes
+import com.applaunch.ui.theme.LocalAppColors
+import com.applaunch.ui.theme.LocalReduceMotion
 
 /**
- * 应用列表项：轻描边卡片 + 图标 + 应用名称
- * 单击启动应用，长按弹出快捷菜单
- * 图标异步加载，首次显示占位符，加载完成后更新
+ * 应用列表项：扁平描边卡片 + 统一 AppIcon + 应用名称。
+ * 单击启动应用，长按弹出快捷菜单；参数签名与 1.0.x 完全一致，调用点零改动。
+ *
+ * P2：按压时 0.98 缩放 + 主色 8% 瞬时叠色；减少动效时只保留叠色、不缩放。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -53,67 +56,60 @@ fun AppItem(
     modifier: Modifier = Modifier,
     menu: @Composable () -> Unit = {}
 ) {
-    var icon by remember(packageName) { mutableStateOf(initialIcon) }
+    val colors = LocalAppColors.current
+    val cardShape = RoundedCornerShape(AppShapes.medium)
 
-    LaunchedEffect(packageName) {
-        if (icon == null) {
-            icon = onLoadIcon(packageName)
-        }
-    }
-
-    val isDark = isSystemInDarkTheme()
-    val cardShape = RoundedCornerShape(14.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val reduce = LocalReduceMotion.current
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && !reduce) 0.98f else 1f,
+        animationSpec = tween(if (reduce) AppMotion.Instant else AppMotion.Fast),
+        label = "pressScale"
+    )
 
     Column(modifier = modifier) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp, vertical = 3.dp)
-                .shadow(elevation = 2.dp, shape = cardShape, ambientColor = Glass.Shadow, spotColor = Glass.Shadow)
+                .graphicsLayer { scaleX = scale; scaleY = scale }
+                .heightIn(min = 64.dp)
                 .clip(cardShape)
-                .background(Glass.surfaceColor(isDark, 0.9f))
-                .border(
-                    width = 1.dp,
-                    color = Glass.borderColor(isDark),
-                    shape = cardShape
+                .background(colors.card)
+                .background(
+                    if (pressed) colors.accent.primary.copy(alpha = 0.08f)
+                    else Color.Transparent
                 )
+                .border(width = 1.dp, color = colors.outlineVariant, shape = cardShape)
                 .combinedClickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClickLabel = "打开",
+                    onLongClickLabel = "显示操作菜单",
                     onClick = onClick,
                     onLongClick = onLongClick
                 )
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .semantics { contentDescription = appName }
+                .padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Start
         ) {
-            // 应用图标
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Glass.surfaceColor(isDark, 0.55f)),
-                contentAlignment = Alignment.Center
-            ) {
-                val currentIcon = icon
-                if (currentIcon != null) {
-                    val bitmap = remember(currentIcon) { drawableToBitmap(currentIcon) }
-                    Image(
-                        bitmap = bitmap.asImageBitmap(),
-                        contentDescription = appName,
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                    )
-                }
-            }
+            AppIcon(
+                appName = appName,
+                packageName = packageName,
+                initialIcon = initialIcon,
+                onLoadIcon = onLoadIcon,
+                size = 40.dp
+            )
 
-            Spacer(modifier = Modifier.width(14.dp))
+            Spacer(modifier = Modifier.width(12.dp))
 
-            // 应用名称
             Text(
                 text = appName,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = colors.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

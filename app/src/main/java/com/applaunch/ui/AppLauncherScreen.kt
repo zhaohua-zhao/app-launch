@@ -13,11 +13,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,7 +34,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Divider
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -58,10 +59,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.applaunch.data.AppInfo
 import com.applaunch.data.AppRepository
 import com.applaunch.data.AppSettings
@@ -71,10 +82,11 @@ import com.applaunch.ui.components.AppActionMenu
 import com.applaunch.ui.components.AppGridItem
 import com.applaunch.ui.components.AppItem
 import com.applaunch.ui.components.AlphabetIndexBar
-import com.applaunch.ui.theme.Glass
+import com.applaunch.ui.components.LetterBubble
+import com.applaunch.ui.theme.AppShapes
+import com.applaunch.ui.theme.LocalAppColors
 import com.applaunch.ui.theme.OceanPalettes
 import com.applaunch.viewmodel.AppLauncherViewModel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -122,6 +134,8 @@ fun AppLauncherScreen(
     var leftPressed by remember { mutableStateOf(false) }
     var rightPressed by remember { mutableStateOf(false) }
     val indexBarPressed = leftPressed || rightPressed
+    // 气泡仅由按压状态派生：无 delay / 定时器 / 滚动弹泡
+    val bubbleVisible = indexBarPressed && selectedLetter != null
     // 长按菜单状态
     var menuApp by remember { mutableStateOf<AppInfo?>(null) }
 
@@ -177,14 +191,15 @@ fun AppLauncherScreen(
         )
     }
 
-    // 气泡显示控制
-    var showBubble by remember { mutableStateOf(false) }
-
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        // 根据内容区宽度计算网格列数（扣除两侧索引条 60dp，每个图标格约 80dp）
+        // 双侧骨架：每侧 40dp，Wc = maxWidth - 80dp（maxWidth 已是浮窗宽，不再乘 0.9）
         val gridColumns = if (displayMode == DisplayMode.GRID) {
-            ((maxWidth - 60.dp) / 82.dp).toInt().coerceIn(2, 6)
+            AppLauncherLayout.gridColumns(maxWidth)
         } else 1
+        // 滑轨可用高度：顶部页面指示器 48dp + 底部留白 24dp
+        val railHeight = maxHeight - 48.dp - 24.dp
+        val tier = AppLauncherLayout.railTier(railHeight)
+        val slot = AppLauncherLayout.railSlot(tier, railHeight)
 
         // 当前模式下展开的列表项（可根据设置过滤掉字母分组头）
         val displayItems = remember(uiState.apps, displayMode, gridColumns, showSectionHeader) {
@@ -199,15 +214,12 @@ fun AppLauncherScreen(
             buildLetterIndexMap(displayItems)
         }
 
-        // 记录上一次显示气泡的字母，避免同一字母重复弹出
-        var lastBubbleLetter by remember { mutableStateOf<String?>(null) }
-
         // 滚动联动 effect 只绑定 listState，列表数据/触摸状态通过 updatedState 读取最新值，
         // 避免切换模式或分组头显隐后 effect 内仍使用旧的列表与按下状态
         val latestDisplayItems by rememberUpdatedState(displayItems)
         val latestIndexBarPressed by rememberUpdatedState(indexBarPressed)
 
-        // 监听列表滚动，同步高亮当前可见的首字母，并在字母变化时弹出气泡
+        // 监听列表滚动：仅在未按压滑轨时同步当前可见首字母的高亮，不弹泡、不触发滚动
         LaunchedEffect(listState) {
             snapshotFlow {
                 val items = latestDisplayItems
@@ -216,20 +228,8 @@ fun AppLauncherScreen(
                     letterOf(items[firstVisible])
                 } else null
             }.collect { letter ->
-                // 仅在用户未操作索引条时同步，避免与用户手动选择冲突
                 if (!latestIndexBarPressed) {
                     selectedLetter = letter
-                    // 滑动时，字母发生变化则弹出气泡提示
-                    if (letter != null && letter != lastBubbleLetter) {
-                        lastBubbleLetter = letter
-                        showBubble = true
-                        launch {
-                            delay(600)
-                            if (lastBubbleLetter == letter) {
-                                showBubble = false
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -237,9 +237,12 @@ fun AppLauncherScreen(
         // 顶部页面切换指示器（全部应用 / 近期应用）
         PageIndicator(
             currentPage = pagerState.currentPage,
+            onPageSelected = { index ->
+                scope.launch { pagerState.animateScrollToPage(index) }
+            },
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = 10.dp)
+                .padding(top = 0.dp)
         )
 
         HorizontalPager(
@@ -261,29 +264,29 @@ fun AppLauncherScreen(
                     )
                 }
                 else -> {
-                    Row(modifier = Modifier.fillMaxSize().padding(top = 48.dp)) {
-                        // 左侧字母索引条
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = 48.dp, bottom = 24.dp)
+                    ) {
+                        // 左侧字母索引条（40dp 骨架，命中区 32dp）
                         AlphabetIndexBar(
                             letters = allLetters,
-                            selectedLetter = selectedLetter,
-                            onLetterSelected = { letter ->
-                                selectedLetter = letter
-                                showBubble = true
+                            selected = selectedLetter,
+                            enabled = true,
+                            slot = slot,
+                            tier = tier,
+                            onPreview = { letter ->
+                                if (letter != null) selectedLetter = letter
+                            },
+                            onCommit = { letter ->
                                 letterIndexMap[letter]?.let { target ->
                                     scope.launch { listState.scrollToItem(target) }
                                 }
                             },
-                            onPressedChanged = { pressed ->
-                                leftPressed = pressed
-                                if (!pressed) {
-                                    scope.launch {
-                                        delay(300)
-                                        showBubble = false
-                                    }
-                                }
-                            },
+                            onPressChange = { leftPressed = it },
                             modifier = Modifier
-                                .width(30.dp)
+                                .width(AppLauncherLayout.railWidth)
                                 .fillMaxSize()
                         )
 
@@ -359,55 +362,35 @@ fun AppLauncherScreen(
                             }
                         }
 
-                        // 右侧字母索引条
+                        // 右侧字母索引条（40dp 骨架，命中区 32dp）
                         AlphabetIndexBar(
                             letters = allLetters,
-                            selectedLetter = selectedLetter,
-                            onLetterSelected = { letter ->
-                                selectedLetter = letter
-                                showBubble = true
+                            selected = selectedLetter,
+                            enabled = true,
+                            slot = slot,
+                            tier = tier,
+                            onPreview = { letter ->
+                                if (letter != null) selectedLetter = letter
+                            },
+                            onCommit = { letter ->
                                 letterIndexMap[letter]?.let { target ->
                                     scope.launch { listState.scrollToItem(target) }
                                 }
                             },
-                            onPressedChanged = { pressed ->
-                                rightPressed = pressed
-                                if (!pressed) {
-                                    scope.launch {
-                                        delay(300)
-                                        showBubble = false
-                                    }
-                                }
-                            },
+                            onPressChange = { rightPressed = it },
                             modifier = Modifier
-                                .width(30.dp)
+                                .width(AppLauncherLayout.railWidth)
                                 .fillMaxSize()
                         )
                     }
 
-                    // 选中字母提示气泡
-                    if (showBubble && selectedLetter != null) {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(76.dp)
-                                    .shadow(8.dp, RoundedCornerShape(22.dp), ambientColor = Glass.Shadow, spotColor = Glass.Shadow)
-                                    .clip(RoundedCornerShape(22.dp))
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.94f))
-                                    .border(1.dp, MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.25f), RoundedCornerShape(22.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = selectedLetter!!,
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    fontSize = 30.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
+                    // 选中字母提示气泡：仅按压期间显示，抬手即隐（P1 瞬时显隐）
+                    val bubbleLetter = selectedLetter
+                    if (bubbleVisible && bubbleLetter != null) {
+                        LetterBubble(
+                            letter = bubbleLetter,
+                            modifier = Modifier.align(Alignment.Center)
+                        )
                     }
                 }
             }
@@ -458,6 +441,9 @@ fun AppLauncherScreen(
                     onLongClick = { app -> menuApp = app },
                     menu = { app -> renderAppMenu(app, DpOffset(8.dp, 56.dp)) },
                     onRequestUsageAccess = { openUsageAccessSettings(context) },
+                    slot = slot,
+                    tier = tier,
+                    letters = allLetters,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -466,34 +452,49 @@ fun AppLauncherScreen(
 }
 
 /**
- * 顶部页面切换指示器：玻璃胶囊内两个标签，高亮当前页。
+ * 顶部页面切换指示器：胶囊内两个可点击标签，高亮当前页并可切页。
  */
 @Composable
 private fun PageIndicator(
     currentPage: Int,
+    onPageSelected: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isDark = isSystemInDarkTheme()
-    val shape = RoundedCornerShape(20.dp)
+    val colors = LocalAppColors.current
+    val shape = RoundedCornerShape(AppShapes.extraLarge)
     Row(
         modifier = modifier
-            .shadow(elevation = 2.dp, shape = shape, ambientColor = Glass.Shadow, spotColor = Glass.Shadow)
+            .zIndex(1f)
+            .then(
+                if (isDark) Modifier
+                else Modifier.shadow(elevation = 2.dp, shape = shape)
+            )
             .clip(shape)
-            .background(Glass.surfaceColor(isDark, 0.95f))
-            .border(1.dp, Glass.borderColor(isDark), shape)
-            .padding(horizontal = 5.dp, vertical = 4.dp),
+            .background(colors.card)
+            .border(1.dp, colors.outlineVariant, shape)
+            .padding(horizontal = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val pages = listOf("全部", "近期")
-        val selectedBg = Glass.selectedContainer()
-        pages.forEachIndexed { index, label ->
+        val pages = listOf(
+            "全部" to "全部应用",
+            "近期" to "近期应用"
+        )
+        pages.forEachIndexed { index, (label, description) ->
             val selected = index == currentPage
             Box(
                 modifier = Modifier
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(
-                        if (selected) selectedBg else Color.Transparent
+                        if (selected) colors.accent.primaryContainer else Color.Transparent
                     )
+                    .semantics {
+                        role = Role.Tab
+                        contentDescription = description
+                        stateDescription = if (selected) "已选中" else "未选中"
+                    }
+                    .clickable { onPageSelected(index) }
                     .padding(horizontal = 16.dp, vertical = 5.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -501,7 +502,7 @@ private fun PageIndicator(
                     text = label,
                     fontSize = 12.sp,
                     fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                    color = if (selected) colors.accent.onPrimaryContainer
                     else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -523,17 +524,37 @@ private fun RecentAppsPage(
     onLongClick: (AppInfo) -> Unit,
     menu: @Composable (AppInfo) -> Unit,
     onRequestUsageAccess: () -> Unit,
+    slot: Dp,
+    tier: RailTier,
+    letters: List<String>,
     modifier: Modifier = Modifier
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(start = 12.dp, end = 12.dp, top = 52.dp, bottom = 16.dp)
-    ) {
+    val colors = LocalAppColors.current
+    Row(modifier = modifier.fillMaxSize()) {
+        // 近期页也保留两条滑轨：enabled=false，视觉存在但绝不消费事件
+        AlphabetIndexBar(
+            letters = letters,
+            selected = null,
+            enabled = false,
+            slot = slot,
+            tier = tier,
+            onPreview = {},
+            onCommit = {},
+            onPressChange = {},
+            modifier = Modifier
+                .width(AppLauncherLayout.railWidth)
+                .fillMaxHeight()
+        )
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .padding(start = 12.dp, end = 12.dp, top = 52.dp, bottom = 16.dp)
+        ) {
         Text(
             text = "近期应用",
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface
         )
         Text(
@@ -550,10 +571,13 @@ private fun RecentAppsPage(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .shadow(elevation = 3.dp, shape = tipShape, ambientColor = Glass.Shadow, spotColor = Glass.Shadow)
+                    .then(
+                        if (isDark) Modifier
+                        else Modifier.shadow(elevation = 3.dp, shape = tipShape)
+                    )
                     .clip(tipShape)
-                    .background(Glass.surfaceColor(isDark, 0.8f))
-                    .border(1.dp, Glass.borderColor(isDark), tipShape)
+                    .background(colors.card)
+                    .border(1.dp, colors.outlineVariant, tipShape)
                     .padding(12.dp)
             ) {
                 Text(
@@ -597,13 +621,33 @@ private fun RecentAppsPage(
             }
         }
 
+        val layoutDirection = LocalLayoutDirection.current
+        val backHint = if (layoutDirection == LayoutDirection.Rtl) {
+            "向左滑动返回全部应用"
+        } else {
+            "向右滑动返回全部应用"
+        }
         Text(
-            text = "向右滑动返回全部应用",
+            text = backHint,
             fontSize = 11.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier
                 .align(Alignment.CenterHorizontally)
                 .padding(top = 8.dp)
+        )
+        }
+        AlphabetIndexBar(
+            letters = letters,
+            selected = null,
+            enabled = false,
+            slot = slot,
+            tier = tier,
+            onPreview = {},
+            onCommit = {},
+            onPressChange = {},
+            modifier = Modifier
+                .width(AppLauncherLayout.railWidth)
+                .fillMaxHeight()
         )
     }
 }
@@ -643,17 +687,21 @@ private fun SettingsButton(
 ) {
     Box(modifier = modifier) {
         val isDark = isSystemInDarkTheme()
-        // 二级子菜单状态：false 显示主设置，true 显示配色方案列表
+        // 二级子菜单状态：false 显示主设置，true 显示强调色列表
         var showPaletteSubmenu by remember { mutableStateOf(false) }
+        val colors = LocalAppColors.current
         val iconColor = MaterialTheme.colorScheme.onSurface
-        val iconBase = Glass.surfaceColor(isDark, 0.5f)
+        val iconBase = colors.cardAlt
         Box(
             modifier = Modifier
                 .size(38.dp)
-                .shadow(elevation = 2.dp, shape = CircleShape, ambientColor = Glass.Shadow, spotColor = Glass.Shadow)
+                .then(
+                    if (isDark) Modifier
+                    else Modifier.shadow(elevation = 2.dp, shape = CircleShape)
+                )
                 .clip(CircleShape)
-                .background(Glass.surfaceColor(isDark, 0.95f))
-                .border(1.dp, Glass.borderColor(isDark), CircleShape)
+                .background(colors.card)
+                .border(1.dp, colors.outlineVariant, CircleShape)
                 .clickable { onMenuExpandedChange(true) },
             contentAlignment = Alignment.Center
         ) {
@@ -695,7 +743,7 @@ private fun SettingsButton(
             modifier = Modifier.heightIn(max = 460.dp)
         ) {
             if (showPaletteSubmenu) {
-                // ===== 二级子菜单：配色方案 =====
+                // ===== 二级子菜单：强调色 =====
                 DropdownMenuItem(
                     text = {
                         Text(
@@ -707,54 +755,43 @@ private fun SettingsButton(
                     },
                     onClick = { showPaletteSubmenu = false }
                 )
-                Divider(color = Glass.dividerColor(isDark), thickness = 0.5.dp)
-                OceanPalettes.grouped.forEach { (category, palettes) ->
-                    Text(
-                        text = category,
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                    )
-                    palettes.forEach { palette ->
-                        val selected = palette.id == currentPaletteId
-                        DropdownMenuItem(
-                            text = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    // 双色圆点：浅色模式主色 + 深色模式主色
-                                    Box(
-                                        modifier = Modifier
-                                            .size(14.dp)
-                                            .clip(CircleShape)
-                                            .background(palette.light.primary)
-                                    )
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .size(14.dp)
-                                            .clip(CircleShape)
-                                            .background(palette.dark.primary)
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = if (selected) "✓ ${palette.name}" else "  ${palette.name}",
-                                        fontSize = 13.sp,
-                                        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal
-                                    )
-                                }
-                            },
-                            onClick = {
-                                onPaletteSelected(palette.id)
-                                // 保持子菜单展开，方便连续对比切换效果
+                Divider(color = colors.outlineVariant, thickness = 0.5.dp)
+                OceanPalettes.all.forEach { palette ->
+                    val selected = palette.id == currentPaletteId
+                    DropdownMenuItem(
+                        modifier = Modifier.semantics {
+                            role = Role.RadioButton
+                            stateDescription = if (selected) "已选中" else "未选中"
+                        },
+                        text = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                // 单色点：取该档浅色主色，彩色只出现在这一处
+                                Box(
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .clip(CircleShape)
+                                        .background(palette.light.primary)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = if (selected) "✓ ${palette.name}" else "  ${palette.name}",
+                                    fontSize = 13.sp,
+                                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal
+                                )
                             }
-                        )
-                    }
+                        },
+                        onClick = {
+                            onPaletteSelected(palette.id)
+                            // 保持子菜单展开，方便连续对比切换效果
+                        }
+                    )
                 }
             } else {
                 // ===== 主菜单 =====
                 DropdownMenuItem(
                     text = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("配色方案", fontSize = 14.sp)
+                            Text("强调色", fontSize = 14.sp)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "${OceanPalettes.byId(currentPaletteId).name}  ›",
@@ -765,7 +802,7 @@ private fun SettingsButton(
                     },
                     onClick = { showPaletteSubmenu = true }
                 )
-                Divider(color = Glass.dividerColor(isDark), thickness = 0.5.dp)
+                Divider(color = colors.outlineVariant, thickness = 0.5.dp)
                 Text(
                     text = "显示模式",
                     fontSize = 12.sp,
@@ -773,6 +810,10 @@ private fun SettingsButton(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                 )
                 DropdownMenuItem(
+                    modifier = Modifier.semantics {
+                        role = Role.RadioButton
+                        stateDescription = if (displayMode == DisplayMode.LIST) "已选中" else "未选中"
+                    },
                     text = {
                         Text(if (displayMode == DisplayMode.LIST) "✓ 列表模式" else "  列表模式")
                     },
@@ -782,6 +823,10 @@ private fun SettingsButton(
                     }
                 )
                 DropdownMenuItem(
+                    modifier = Modifier.semantics {
+                        role = Role.RadioButton
+                        stateDescription = if (displayMode == DisplayMode.GRID) "已选中" else "未选中"
+                    },
                     text = {
                         Text(if (displayMode == DisplayMode.GRID) "✓ 网格模式" else "  网格模式")
                     },
@@ -790,8 +835,9 @@ private fun SettingsButton(
                         onMenuExpandedChange(false)
                     }
                 )
-                Divider(color = Glass.dividerColor(isDark), thickness = 0.5.dp)
+                Divider(color = colors.outlineVariant, thickness = 0.5.dp)
                 DropdownMenuItem(
+                    modifier = Modifier.semantics { role = Role.Switch },
                     text = {
                         Text(if (showAppName) "✓ 显示应用名称" else "  显示应用名称")
                     },
@@ -799,6 +845,7 @@ private fun SettingsButton(
                     onClick = { onShowNameChanged(!showAppName) }
                 )
                 DropdownMenuItem(
+                    modifier = Modifier.semantics { role = Role.Switch },
                     text = {
                         Text(if (showSectionHeader) "✓ 显示字母分组" else "  显示字母分组")
                     },
@@ -810,48 +857,50 @@ private fun SettingsButton(
 }
 
 /**
- * 分组头：显示首字母
+ * 分组头：纯文字首字母，不使用主色竖条 / 细线 / 胶囊。
  */
 @Composable
 private fun SectionHeader(letter: String) {
-    Row(
+    val colors = LocalAppColors.current
+    Text(
+        text = letter,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Medium,
+        color = colors.textPrimary,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(width = 3.dp, height = 14.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(MaterialTheme.colorScheme.primary)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = letter,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.primary
-        )
-    }
+            .padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 8.dp)
+            .heightIn(min = 24.dp)
+            .semantics {
+                heading()
+                contentDescription = "字母 $letter"
+            }
+    )
 }
 
 /**
- * 加载中视图
+ * 加载中视图：7 个静态占位卡，形状 / 尺寸与列表卡片一致。
+ * 纯静态、无 shimmer、无动画、无转圈；全部应用页与近期页共用，调用点不变。
  */
 @Composable
 private fun LoadingView() {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center
+    val colors = LocalAppColors.current
+    val skeletonShape = RoundedCornerShape(AppShapes.medium)
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 8.dp, vertical = 8.dp)
+            .padding(top = 48.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                "正在加载应用列表…",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 14.sp
+        repeat(7) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 64.dp)
+                    .clip(skeletonShape)
+                    .background(colors.cardAlt)
+                    .border(width = 1.dp, color = colors.outlineVariant, shape = skeletonShape)
             )
         }
     }
